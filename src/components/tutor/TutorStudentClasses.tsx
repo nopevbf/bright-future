@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { FirestoreTutorVisitDoc, AssignedStudentSummary } from '../../utils/tutorPairingResolver';
-import { updateTutorVisitInFirestore } from '../../firebase';
+import { upsertTutorVisit as updateTutorVisitInFirestore } from '../../lib/supabase/visitsRepo';
 
 interface TutorStudentClassesProps {
   tutorName?: string;

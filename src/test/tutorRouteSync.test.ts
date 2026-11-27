@@ -3,7 +3,7 @@ import {
   buildTutorVisitsFromAssignedStudents,
   AssignedStudentSummary,
 } from '../utils/tutorPairingResolver';
-import { FirestoreTutorVisitDoc } from '../firebase';
+import type { TutorVisitRecord as FirestoreTutorVisitDoc } from '../types/database';
 
 describe('SQA-ISTQB: Tutor Route Dynamic Synchronization & Dummy Data Removal', () => {
   const sampleAssignedStudents: AssignedStudentSummary[] = [

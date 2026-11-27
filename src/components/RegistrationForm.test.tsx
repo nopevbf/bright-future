@@ -3,12 +3,15 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { RegistrationForm } from './RegistrationForm';
 
-// Mock firebase functions
-vi.mock('../firebase', () => ({
-  db: {},
-  saveRegistrationToFirestore: vi.fn().mockResolvedValue(undefined),
-  saveInvoiceToFirestore: vi.fn().mockResolvedValue(undefined),
-  fetchRegistrationsFromFirestore: vi.fn().mockResolvedValue([]),
+// Mock supabase registration repo
+vi.mock('../lib/supabase/registrationsRepo', () => ({
+  createPublicRegistration: vi.fn().mockResolvedValue({
+    studentId: 'BF-2026-MOCK',
+    invoiceNumber: 'INV-2026-MOCK',
+    checkoutToken: 'tok-mock-123',
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+  }),
+  checkWhatsappRegistered: vi.fn().mockResolvedValue({ isDuplicate: false }),
 }));
 
 // Mock whatsappValidation

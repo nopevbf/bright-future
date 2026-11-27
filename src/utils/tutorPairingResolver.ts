@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ManagedStudent } from '../types';
-import { FirestoreTutorAssignmentDoc, FirestoreTutorVisitDoc } from '../firebase';
-export type { FirestoreTutorVisitDoc };
+import type { ManagedStudent, TutorAssignmentRecord, TutorVisitRecord } from '../types/database';
+export type FirestoreTutorVisitDoc = TutorVisitRecord;
+export type FirestoreTutorAssignmentDoc = TutorAssignmentRecord;
 
 export interface AssignedStudentSummary {
   studentId: string;

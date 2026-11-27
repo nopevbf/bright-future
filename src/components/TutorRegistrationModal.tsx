@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { COVERAGE_AREAS } from '../data';
 import { TutorRegistrationData } from '../types';
-import { saveTutorRegistrationToFirestore } from '../firebase';
+import { saveTutorRegistration } from '../lib/supabase/tutorsRepo';
 
 interface TutorRegistrationModalProps {
   onClose: () => void;
@@ -80,7 +80,7 @@ export const TutorRegistrationModal: React.FC<TutorRegistrationModalProps> = ({ 
 
     setIsSubmitting(true);
     try {
-      const generatedId = await saveTutorRegistrationToFirestore(formData);
+      const generatedId = await saveTutorRegistration(formData);
       setRegId(generatedId);
       setIsSuccess(true);
     } catch (err: unknown) {

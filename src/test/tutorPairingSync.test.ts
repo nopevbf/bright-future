@@ -5,7 +5,7 @@ import {
   calculateTutorLoadLabel,
 } from '../utils/tutorPairingResolver';
 import { ManagedStudent } from '../types';
-import { FirestoreTutorAssignmentDoc } from '../firebase';
+import type { TutorAssignmentRecord as FirestoreTutorAssignmentDoc } from '../types/database';
 
 describe('SQA-ISTQB: Tutor-Student Pairing Synchronization', () => {
   const sampleManagedStudents: ManagedStudent[] = [

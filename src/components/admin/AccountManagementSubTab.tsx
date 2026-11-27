@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import {
+import type {
   AdminCredentialDoc,
   PortalCredentialDoc,
-  FirestoreRegistrationDoc,
-  FirestoreTutorRegistrationDoc,
-} from '../../firebase';
+  RegistrationRecord as FirestoreRegistrationDoc,
+  TutorRegistrationRecord as FirestoreTutorRegistrationDoc,
+} from '../../types/database';
 
 export interface AccountManagementSubTabProps {
   adminCredential: AdminCredentialDoc;

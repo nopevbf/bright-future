@@ -1,4 +1,5 @@
 import { handleTransactionStatusRequest } from '../../src/server/midtransApiHandlers.ts';
+import { syncMidtransPaymentToSupabase } from '../../src/server/supabasePaymentSync.ts';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') {
@@ -15,46 +16,10 @@ export default async function handler(req: any, res: any) {
     serverKey,
     isProduction,
     async (completedOrderId, mappedStatus) => {
-      // Sync to Firestore if paid
-      const baseOrderId = completedOrderId.includes('_')
-        ? completedOrderId.split('_')[0]
-        : completedOrderId;
-
       try {
-        const { db } = await import('../../src/firebase.ts');
-        const { doc, updateDoc, getDoc, collection, query, where, getDocs } = await import(
-          'firebase/firestore'
-        );
-
-        if (!db) return;
-
-        // 1. Update Invoice
-        let invRef = doc(db, 'invoices', baseOrderId);
-        let invSnap = await getDoc(invRef);
-        if (!invSnap.exists() && baseOrderId !== completedOrderId) {
-          invRef = doc(db, 'invoices', completedOrderId);
-          invSnap = await getDoc(invRef);
-        }
-
-        if (invSnap.exists()) {
-          await updateDoc(invRef, {
-            status: mappedStatus.invoiceStatus,
-            updatedAt: new Date().toISOString(),
-          });
-        }
-
-        // 2. Update Student Registration
-        const regCol = collection(db, 'registrations');
-        const q = query(regCol, where('invoiceNumber', 'in', [baseOrderId, completedOrderId]));
-        const regSnaps = await getDocs(q);
-        for (const rDoc of regSnaps.docs) {
-          await updateDoc(doc(db, 'registrations', rDoc.id), {
-            paymentStatus: mappedStatus.paymentStatus,
-            updatedAt: new Date().toISOString(),
-          });
-        }
+        await syncMidtransPaymentToSupabase(completedOrderId, mappedStatus);
       } catch (err) {
-        console.error('[Midtrans Status API] Firestore sync error:', err);
+        console.error('[Midtrans Status API] Supabase sync error:', err);
       }
     }
   );

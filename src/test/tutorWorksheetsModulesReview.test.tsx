@@ -4,14 +4,52 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TutorWorksheetsModules } from '../components/tutor/TutorWorksheetsModules';
 import { ModuleReviewSubTab } from '../components/admin/ModuleReviewSubTab';
 import * as materialsModule from '../utils/learningMaterials';
+import type { LearningMaterial } from '../types/database';
 
 describe('Tutor Worksheets & Modules Universal Review Flow (SQA-ISTQB & TDD)', () => {
+  const store: LearningMaterial[] = [];
+
   beforeEach(() => {
-    localStorage.clear();
-    vi.clearAllMocks();
+    store.length = 0;
+    vi.restoreAllMocks();
+    vi.spyOn(materialsModule, 'fetchLearningMaterials').mockImplementation(async () => [...store]);
+    vi.spyOn(materialsModule, 'subscribeToLearningMaterials').mockImplementation((onUpdate) => {
+      onUpdate([...store]);
+      return () => {};
+    });
+    vi.spyOn(materialsModule, 'saveLearningMaterial').mockImplementation(async (payload: any) => {
+      const created: LearningMaterial = {
+        id: `MAT-${store.length + 1}`,
+        type: payload.type,
+        title: payload.title,
+        level: payload.level,
+        subject: payload.subject,
+        category: payload.category,
+        description: payload.description,
+        curriculum: payload.curriculum,
+        uploadedBy: payload.uploadedBy,
+        uploaderRole: payload.uploaderRole,
+        status: 'menunggu_review',
+        fileName: payload.fileName,
+        driveUrl: payload.driveUrl,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      store.push(created);
+      return created;
+    });
+    vi.spyOn(materialsModule, 'rejectLearningMaterial').mockImplementation(
+      async (id, reason, reviewerName) => {
+        const target = store.find((m) => m.id === id);
+        if (target) {
+          target.status = 'ditolak';
+          target.rejectionReason = reason;
+          target.reviewedBy = reviewerName || 'Super Admin';
+        }
+      }
+    );
   });
 
-  // TC-MAT-TUT-001: Renders split types: Modul Ajar (Universal) and Lembar Kerja (LKPD)
   it('TC-MAT-TUT-001: allows tutor to filter by type (Modul vs Lembar Kerja)', async () => {
     render(
       <TutorWorksheetsModules
@@ -25,10 +63,7 @@ describe('Tutor Worksheets & Modules Universal Review Flow (SQA-ISTQB & TDD)', (
     expect(screen.getByRole('button', { name: /Lembar Kerja/i })).toBeInTheDocument();
   });
 
-  // TC-MAT-TUT-002: Upload modal allows choosing type and sets status to under_review
-  it('TC-MAT-TUT-002: uploading new material lets tutor choose type and saves with status under_review', async () => {
-    const saveSpy = vi.spyOn(materialsModule, 'saveLearningMaterial');
-
+  it('TC-MAT-TUT-002: uploading new material lets tutor choose type and saves with menunggu_review', async () => {
     render(
       <TutorWorksheetsModules
         tutorName="Kak Anindya, S.Pd."
@@ -37,24 +72,20 @@ describe('Tutor Worksheets & Modules Universal Review Flow (SQA-ISTQB & TDD)', (
       />
     );
 
-    // Open upload modal
     const uploadBtn = screen.getByRole('button', { name: /Upload Materi\/LKPD Baru/i });
     fireEvent.click(uploadBtn);
 
-    // Form fields
     const titleInput = screen.getByPlaceholderText(/Contoh: LKPD Matematika/i);
     fireEvent.change(titleInput, { target: { value: 'Modul Magnet & Listrik Tematik' } });
 
-    // Choose Modul Ajar type in modal
     const modulTypeBtns = screen.getAllByRole('button', { name: /Modul Ajar \(Universal\)/i });
     fireEvent.click(modulTypeBtns[modulTypeBtns.length - 1]);
 
-    // Submit
     const submitBtn = screen.getByRole('button', { name: /Unggah Berkas/i });
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(saveSpy).toHaveBeenCalledWith(
+      expect(materialsModule.saveLearningMaterial).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'modul',
           title: 'Modul Magnet & Listrik Tematik',
@@ -64,9 +95,7 @@ describe('Tutor Worksheets & Modules Universal Review Flow (SQA-ISTQB & TDD)', (
     });
   });
 
-  // TC-MAT-REV-FULL: Admin reviews, rejects with reason, tutor sees reason and revises
   it('TC-MAT-REV-FULL: admin rejects with reason; tutor sees reason on card and can revise', async () => {
-    // 1. Initial material
     const item = await materialsModule.saveLearningMaterial({
       type: 'lembar_kerja',
       title: 'LKPD Rotasi Bumi HOTS',
@@ -77,14 +106,11 @@ describe('Tutor Worksheets & Modules Universal Review Flow (SQA-ISTQB & TDD)', (
       uploaderRole: 'tutor',
     });
 
-    // 2. Admin renders review tab and rejects it
     const { unmount: unmountAdmin } = render(<ModuleReviewSubTab adminName="Super Admin" />);
-    
-    // Find reject button for the under_review item
-    const rejectButtons = screen.getAllByTestId('btn-reject-material');
+
+    const rejectButtons = await screen.findAllByTestId('btn-reject-material');
     fireEvent.click(rejectButtons[0]);
 
-    // Fill rejection reason
     const reasonInput = screen.getByPlaceholderText(/Contoh: Kunci jawaban/i);
     fireEvent.change(reasonInput, {
       target: { value: 'Kunci jawaban soal nomor 3 belum dicantumkan.' },
@@ -93,15 +119,15 @@ describe('Tutor Worksheets & Modules Universal Review Flow (SQA-ISTQB & TDD)', (
     const confirmRejectBtn = screen.getByRole('button', { name: /Kirim Penolakan/i });
     fireEvent.click(confirmRejectBtn);
 
-    await waitFor(() => {
-      const stored = materialsModule.fetchLearningMaterials().find((m) => m.id === item.id);
-      expect(stored?.status).toBe('rejected');
+    await waitFor(async () => {
+      const list = await materialsModule.fetchLearningMaterials();
+      const stored = list.find((m) => m.id === item.id);
+      expect(stored?.status).toBe('ditolak');
       expect(stored?.rejectionReason).toBe('Kunci jawaban soal nomor 3 belum dicantumkan.');
     });
 
     unmountAdmin();
 
-    // 3. Tutor renders catalog, sees rejected badge and admin reason
     render(
       <TutorWorksheetsModules
         tutorName="Kak Anindya, S.Pd."
@@ -111,8 +137,12 @@ describe('Tutor Worksheets & Modules Universal Review Flow (SQA-ISTQB & TDD)', (
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Kunci jawaban soal nomor 3 belum dicantumkan/i)).toBeInTheDocument();
-      expect(screen.getAllByRole('button', { name: /Revisi & Unggah Ulang/i }).length).toBeGreaterThanOrEqual(1);
+      expect(
+        screen.getByText(/Kunci jawaban soal nomor 3 belum dicantumkan/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole('button', { name: /Revisi & Unggah Ulang/i }).length
+      ).toBeGreaterThanOrEqual(1);
     });
   });
 });

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { FirestoreTutorVisitDoc, AssignedStudentSummary } from '../../utils/tutorPairingResolver';
-import { updateTutorVisitInFirestore } from '../../firebase';
+import { upsertTutorVisit as updateTutorVisitInFirestore } from '../../lib/supabase/visitsRepo';
 import { LeafletMapView } from '../common/LeafletMapView';
 
 export interface TutorGpsAttendanceProps {

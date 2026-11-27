@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { EducationalLevel, RegistrationFormData, SubmittedRegistration } from '../types';
-import { saveRegistrationToFirestore } from '../firebase';
+import { createPublicRegistration } from '../lib/supabase/registrationsRepo';
 import {
   cleanNumericOnly,
   validateIndonesianWhatsappFormat,
@@ -200,7 +200,9 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
         setWhatsappStatus({
           isChecking: false,
           isDuplicate: true,
-          errorMessage: `Nomor sudah terdaftar atas nama siswa: ${duplicateResult.studentName || 'Siswa Aktif'}. Silakan gunakan nomor lain atau hubungi admin.`,
+          errorMessage: duplicateResult.studentName
+            ? `Nomor sudah terdaftar atas nama siswa: ${duplicateResult.studentName}. Silakan gunakan nomor lain atau hubungi admin.`
+            : 'Nomor WhatsApp sudah terdaftar dalam sistem. Silakan gunakan nomor lain atau hubungi admin.',
           isAvailable: false,
           registeredStudentName: duplicateResult.studentName || null,
         });
@@ -323,14 +325,19 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
     };
 
     try {
-      await saveRegistrationToFirestore(submission);
+      const created = await createPublicRegistration({
+        ...submission,
+        appliedDiscount: dynamicFee.discountAmount,
+        totalSessions: dynamicFee.sessionsPerMonth,
+      });
+      submission.checkoutToken = created.checkoutToken;
       setFirestoreSaved(true);
     } catch (err) {
-      console.error('Kendala saat menyimpan ke Firestore:', err);
+      console.error('Kendala saat menyimpan pendaftaran ke Supabase:', err);
       setFirestoreError(
         err instanceof Error
           ? err.message
-          : 'Terjadi kendala saat menyimpan pendaftaran ke cloud Firestore.'
+          : 'Terjadi kendala saat menyimpan pendaftaran ke database Supabase.'
       );
     } finally {
       setIsSaving(false);

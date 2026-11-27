@@ -1,7 +1,7 @@
 import { sanitizeWhatsAppText } from '../../utils/textEncoding';
 import React, { useState, useMemo } from 'react';
 import { AssignedStudentSummary } from '../../utils/tutorPairingResolver';
-import { FirestoreTutorVisitDoc } from '../../firebase';
+import type { TutorVisitRecord as FirestoreTutorVisitDoc } from '../../types/database';
 
 interface TutorEvaluationWhatsAppProps {
   tutorName?: string;

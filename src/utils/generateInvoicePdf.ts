@@ -1,11 +1,11 @@
-import jsPDF from 'jspdf';
-import { AdminInvoiceItem } from '../components/AdminDashboard';
+import type { InvoiceRecord } from '../types/database';
 import {
   getMidtransSettings,
   getActivePaymentMethods,
 } from './midtransSettings';
 
-export const generateAndDownloadInvoicePdf = (invoice: AdminInvoiceItem) => {
+export const generateAndDownloadInvoicePdf = async (invoice: InvoiceRecord): Promise<void> => {
+  const { default: jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',

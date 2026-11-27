@@ -1,6 +1,13 @@
-import { ManagedStudent } from '../components/admin/studentData';
-import { FirestoreTutorVisitDoc } from '../firebase';
-import { LearningMaterial } from './learningMaterials';
+import type { ManagedStudent, StudentCustomProfile, TutorVisitRecord } from '../types/database';
+import type { LearningMaterial } from './learningMaterials';
+import { normalizeMaterialStatus } from '../lib/supabase/mappers';
+import {
+  fetchStudentQuizPasses,
+  recordStudentQuizPass as recordQuizPassDb,
+  updateStudentCustomProfile as updateCustomProfileDb,
+} from '../lib/supabase/studentsRepo';
+
+export type { StudentCustomProfile };
 
 export interface StudentMetrics {
   xpPoints: number;
@@ -11,64 +18,37 @@ export interface StudentMetrics {
   avgScore: number;
 }
 
-export interface StudentCustomProfile {
-  avatarUrl?: string;
-  dream?: string;
-  hobby?: string;
-  updatedAt?: string;
-}
-
-const QUIZ_PASS_STORAGE_KEY_PREFIX = 'bf_student_quizzes_';
-const PROFILE_STORAGE_KEY_PREFIX = 'bf_student_custom_profile_';
+const quizPassMemoryCache = new Map<string, string[]>();
+const customProfileMemoryCache = new Map<string, StudentCustomProfile>();
 
 function safeLower(str?: string | null): string {
   return (str || '').trim().toLowerCase();
 }
 
 /**
- * Resolves a student's profile from the list of managed students in Firestore / local cache.
- * Falls back to basic template if student is not yet recorded.
+ * Rule 3: Resolves a student's profile strictly from Supabase managed_students.
+ * Returns null when not found instead of synthesizing fake dummy profile data.
  */
 export function resolveStudentProfile(
   studentId: string,
   studentName?: string,
   managedStudents: ManagedStudent[] = []
-): ManagedStudent {
+): ManagedStudent | null {
   const normalizedId = safeLower(studentId);
   const normalizedName = safeLower(studentName);
 
-  const found = Array.isArray(managedStudents)
-    ? managedStudents.find((s) => {
-        if (!s) return false;
-        const idMatch = normalizedId && s.id && safeLower(s.id) === normalizedId;
-        const nameMatch = normalizedName && s.studentName && safeLower(s.studentName) === normalizedName;
-        return Boolean(idMatch || nameMatch);
-      })
-    : undefined;
-
-  if (found) {
-    return found;
+  if (!Array.isArray(managedStudents) || managedStudents.length === 0) {
+    return null;
   }
 
-  // Graceful fallback
-  return {
-    id: studentId || 'BF-2026-NEW',
-    studentName: studentName || 'Siswa Bright Future',
-    level: 'SD UMUM',
-    grade: 'Kelas 4 SD',
-    schoolOrigin: 'Sekolah di Magelang',
-    parentName: 'Wali Murid',
-    parentRelation: 'Wali',
-    whatsapp: '081200000000',
-    address: 'Magelang, Jawa Tengah',
-    district: 'Magelang',
-    tutorName: '',
-    subjects: ['Tematik SD', 'Matematika'],
-    packageSessions: 8,
-    completedSessions: 0,
-    status: 'aktif',
-    joinDate: new Date().toISOString().split('T')[0],
-  };
+  const found = managedStudents.find((s) => {
+    if (!s) return false;
+    const idMatch = normalizedId && s.id && safeLower(s.id) === normalizedId;
+    const nameMatch = normalizedName && s.studentName && safeLower(s.studentName) === normalizedName;
+    return Boolean(idMatch || nameMatch);
+  });
+
+  return found || null;
 }
 
 /**
@@ -76,15 +56,14 @@ export function resolveStudentProfile(
  * XP = (completedSessions * 100) + (avgScore * 5) + (passedQuizzesCount * 50)
  */
 export function calculateStudentMetrics(
-  student?: ManagedStudent,
-  visits: FirestoreTutorVisitDoc[] = [],
+  student?: ManagedStudent | null,
+  visits: TutorVisitRecord[] = [],
   passedQuizzesCount = 0
 ): StudentMetrics {
   const packageSessions = Math.max(1, student?.packageSessions || 8);
   const completedSessions = student?.completedSessions ?? 0;
   const targetName = safeLower(student?.studentName);
 
-  // Calculate average evaluation score
   const studentVisits = Array.isArray(visits)
     ? visits.filter(
         (v) =>
@@ -111,15 +90,11 @@ export function calculateStudentMetrics(
   }
 
   const avgScore = totalScoreCount > 0 ? Math.round(totalScoreSum / totalScoreCount) : 85;
-
   const xpPoints = completedSessions * 100 + avgScore * 5 + passedQuizzesCount * 50;
-
   const attendancePercentage = Math.min(
     100,
     Math.round((completedSessions / packageSessions) * 100)
   );
-
-  // Deterministic streak: based on completed sessions + quiz activity (minimum 1 day for active student)
   const streakDays = Math.max(1, Math.min(30, completedSessions + passedQuizzesCount + 2));
 
   return {
@@ -136,7 +111,7 @@ export function calculateStudentMetrics(
  * Filters learning materials strictly matching student level and grade.
  */
 export function filterLearningMaterialsForStudent(
-  student?: ManagedStudent,
+  student?: ManagedStudent | null,
   materials: LearningMaterial[] = []
 ): LearningMaterial[] {
   const studentLevelNorm = safeLower(student?.level);
@@ -145,14 +120,15 @@ export function filterLearningMaterialsForStudent(
   if (!Array.isArray(materials)) return [];
 
   return materials.filter((m) => {
-    if (!m || m.status !== 'disetujui') return false;
+    if (!m || normalizeMaterialStatus(m.status) !== 'disetujui') return false;
 
     const matLevelNorm = safeLower(m.level);
     const matCatNorm = safeLower(m.category);
 
-    // Check level / grade matching
     const levelMatch =
-      (matLevelNorm && studentLevelNorm && (matLevelNorm.includes(studentLevelNorm) || studentLevelNorm.includes(matLevelNorm))) ||
+      (matLevelNorm &&
+        studentLevelNorm &&
+        (matLevelNorm.includes(studentLevelNorm) || studentLevelNorm.includes(matLevelNorm))) ||
       (studentLevelNorm.includes('sd') && (matCatNorm === 'sd' || matLevelNorm.includes('sd'))) ||
       (studentLevelNorm.includes('smp') && (matCatNorm === 'smp' || matLevelNorm.includes('smp'))) ||
       (studentLevelNorm.includes('sma') && (matCatNorm === 'sma' || matLevelNorm.includes('sma')));
@@ -163,77 +139,60 @@ export function filterLearningMaterialsForStudent(
   });
 }
 
-/**
- * Gets passed quiz IDs for a student from local storage.
- */
+export async function loadStudentQuizPasses(studentId: string): Promise<string[]> {
+  if (!studentId) return [];
+  const rows = await fetchStudentQuizPasses(studentId);
+  const ids = rows.map((r) => r.quizId);
+  quizPassMemoryCache.set(studentId, ids);
+  return ids;
+}
+
 export function getStudentQuizPasses(studentId: string): string[] {
-  try {
-    const raw = localStorage.getItem(`${QUIZ_PASS_STORAGE_KEY_PREFIX}${studentId}`);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+  return quizPassMemoryCache.get(studentId) || [];
 }
 
-/**
- * Records a quiz pass for a student if score >= 70, avoiding duplicate spam.
- * Returns true if new pass recorded, false if already passed or failed.
- */
 export function recordStudentQuizPass(studentId: string, quizId: string, score: number): boolean {
-  if (score < 70) {
+  if (!studentId || !quizId || score < 70) {
     return false;
   }
 
-  const existing = getStudentQuizPasses(studentId);
+  const existing = quizPassMemoryCache.get(studentId) || [];
   if (existing.includes(quizId)) {
-    return false; // Already passed and rewarded
-  }
-
-  const updated = [...existing, quizId];
-  try {
-    localStorage.setItem(
-      `${QUIZ_PASS_STORAGE_KEY_PREFIX}${studentId}`,
-      JSON.stringify(updated)
-    );
-    return true;
-  } catch (err) {
-    console.error('Failed to save quiz pass:', err);
     return false;
   }
+
+  quizPassMemoryCache.set(studentId, [...existing, quizId]);
+  void recordQuizPassDb(studentId, quizId, score).catch((err) => {
+    console.warn('[StudentQuiz] Sync to Supabase note:', err);
+  });
+  return true;
 }
 
-/**
- * Retrieves student's custom profile preferences (avatar, dream, hobby).
- */
-export function getStudentCustomProfile(studentId: string): StudentCustomProfile {
-  try {
-    const raw = localStorage.getItem(`${PROFILE_STORAGE_KEY_PREFIX}${studentId}`);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
+export function getStudentCustomProfile(
+  studentId: string,
+  student?: ManagedStudent | null
+): StudentCustomProfile {
+  return student?.customProfile || customProfileMemoryCache.get(studentId) || {};
 }
 
-/**
- * Saves student's custom profile preferences.
- */
 export function saveStudentCustomProfile(
   studentId: string,
   profile: Partial<StudentCustomProfile>
 ): void {
-  const current = getStudentCustomProfile(studentId);
+  if (!studentId) return;
+  const current = customProfileMemoryCache.get(studentId) || {};
   const updated: StudentCustomProfile = {
     ...current,
     ...profile,
     updatedAt: new Date().toISOString(),
   };
+  customProfileMemoryCache.set(studentId, updated);
+  void updateCustomProfileDb(studentId, updated).catch((err) => {
+    console.warn('[StudentProfile] Sync to Supabase note:', err);
+  });
+}
 
-  try {
-    localStorage.setItem(
-      `${PROFILE_STORAGE_KEY_PREFIX}${studentId}`,
-      JSON.stringify(updated)
-    );
-  } catch (err) {
-    console.error('Failed to save custom profile:', err);
-  }
+export function clearStudentResolverCacheForTest(): void {
+  quizPassMemoryCache.clear();
+  customProfileMemoryCache.clear();
 }

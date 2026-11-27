@@ -2,12 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { MidtransSettingsSubTab } from './MidtransSettingsSubTab';
-import { saveMidtransSettings } from '../../utils/midtransSettings';
+import { DEFAULT_MIDTRANS_SETTINGS, saveMidtransSettings } from '../../utils/midtransSettings';
 
 describe('MidtransSettingsSubTab Component (SQA-ISTQB & TDD)', () => {
   beforeEach(() => {
-    localStorage.clear();
-    sessionStorage.clear();
+    saveMidtransSettings({ ...DEFAULT_MIDTRANS_SETTINGS });
     vi.restoreAllMocks();
   });
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FirestoreRegistrationDoc } from '../../firebase';
+import type { RegistrationRecord as FirestoreRegistrationDoc } from '../../types/database';
 import { isRegistrationExpired } from '../../utils/registrationExpiry';
 
 interface StudentVerificationSubTabProps {

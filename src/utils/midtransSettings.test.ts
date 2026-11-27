@@ -9,10 +9,10 @@ import {
   MidtransSettingsConfig,
 } from './midtransSettings';
 import {
-  saveMidtransSettingsToFirestore,
-  fetchMidtransSettingsFromFirestore,
-  subscribeToMidtransSettings,
-} from '../firebase';
+  saveMidtransSettingsToDb,
+  fetchMidtransSettingsFromDb,
+  subscribeMidtransSettings,
+} from '../lib/supabase/settingsRepo';
 
 describe('Midtrans Settings & Fee Calculation (SQA-ISTQB & TDD)', () => {
   beforeEach(() => {
@@ -204,12 +204,12 @@ describe('Midtrans Settings & Fee Calculation (SQA-ISTQB & TDD)', () => {
     });
   });
 
-  describe('Firestore Midtrans Synchronization (ISTQB Integration Tests)', () => {
+  describe('Supabase Midtrans Synchronization (ISTQB Integration Tests)', () => {
     beforeEach(() => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
-    it('TC-MSET-FS-001: saveMidtransSettingsToFirestore persists settings and updates localStorage cache', async () => {
+    it('TC-MSET-SB-001: saveMidtransSettingsToDb persists settings when Supabase client configured', async () => {
       const customConfig: MidtransSettingsConfig = {
         feeType: 'percentage',
         feeAmount: 2.0,
@@ -219,20 +219,28 @@ describe('Midtrans Settings & Fee Calculation (SQA-ISTQB & TDD)', () => {
         updatedBy: 'Admin Test',
       };
 
-      await saveMidtransSettingsToFirestore(customConfig);
+      const fakeUpsert = vi.fn().mockResolvedValue({ error: null });
+      const fakeClient: any = {
+        from: vi.fn(() => ({ upsert: fakeUpsert })),
+      };
+
+      await saveMidtransSettingsToDb(customConfig, fakeClient);
+      saveMidtransSettings(customConfig);
 
       const local = getMidtransSettings();
+      expect(fakeUpsert).toHaveBeenCalledTimes(1);
       expect(local.feeType).toBe('percentage');
       expect(local.feeAmount).toBe(2.0);
       expect(local.enabledMethods).toEqual(['qris', 'gopay', 'bca_va']);
       expect(local.updatedBy).toBe('Admin Test');
     });
 
-    it('TC-MSET-FS-002: subscribeToMidtransSettings attaches real-time listener safely', () => {
+    it('TC-MSET-SB-002: subscribeMidtransSettings attaches real-time listener safely', () => {
       const callback = vi.fn();
-      const unsubscribe = subscribeToMidtransSettings(callback);
+      const unsubscribe = subscribeMidtransSettings(callback);
 
       expect(typeof unsubscribe).toBe('function');
+      expect(fetchMidtransSettingsFromDb).toBeDefined();
       unsubscribe();
     });
   });

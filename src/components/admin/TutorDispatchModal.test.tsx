@@ -1,31 +1,39 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { TutorDispatchModal } from './TutorDispatchModal';
 import { DispatchableStudent, DispatchableTutor } from '../../utils/tutorDispatch';
-import { INITIAL_MANAGED_STUDENTS } from './studentData';
-import { BASE_ACTIVE_TUTORS } from './TutorManagementSubTab';
 
 describe('TutorDispatchModal Component (Crash Prevention & SQA-ISTQB)', () => {
-  const dummyTutors: DispatchableTutor[] = BASE_ACTIVE_TUTORS.map((t) => ({
-    name: t.name,
-    district: t.district?.split('&')[0]?.trim() || 'Magelang',
-    spec: t.spec,
-    univ: t.univ,
-    status: t.status,
-    rating: t.rating,
-  }));
+  const dummyTutors: DispatchableTutor[] = [
+    {
+      name: 'Kak Anindya, S.Pd.',
+      district: 'Secang',
+      spec: 'SD UMUM & Matematika',
+      univ: 'Pendidikan Matematika UNY',
+      status: 'Tersedia',
+      rating: 4.9,
+    },
+    {
+      name: 'Kak Dimas Arya, S.Si.',
+      district: 'Mertoyudan',
+      spec: 'IPA & Fisika SMP',
+      univ: 'Fisika MIPA UGM',
+      status: 'On-Duty',
+      rating: 4.8,
+    },
+  ];
 
   const sampleStudent: DispatchableStudent = {
-    id: INITIAL_MANAGED_STUDENTS[0].id,
-    studentName: INITIAL_MANAGED_STUDENTS[0].studentName,
-    level: INITIAL_MANAGED_STUDENTS[0].level,
-    grade: INITIAL_MANAGED_STUDENTS[0].grade,
-    district: INITIAL_MANAGED_STUDENTS[0].district,
-    address: INITIAL_MANAGED_STUDENTS[0].address,
-    whatsapp: INITIAL_MANAGED_STUDENTS[0].whatsapp,
-    parentName: INITIAL_MANAGED_STUDENTS[0].parentName,
-    subjects: INITIAL_MANAGED_STUDENTS[0].subjects,
+    id: 'BF-2026-09-8492',
+    studentName: 'Kevin Pratama',
+    level: 'SD UMUM',
+    grade: 'Kelas 4 SD',
+    district: 'Secang',
+    address: 'Jl. Raya Secang No. 42, Kab. Magelang',
+    whatsapp: '085173230198',
+    parentName: 'Ibu Deasy Kurnia',
+    subjects: ['Tematik', 'Matematika'],
   };
 
   it('renders without crashing with complete student and tutors data', () => {

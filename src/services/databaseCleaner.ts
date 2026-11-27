@@ -1,12 +1,3 @@
-import {
-  getFirestore,
-  collection,
-  getDocs,
-  deleteDoc,
-  doc,
-  Firestore,
-} from 'firebase/firestore';
-
 export interface CleanupClassificationResult {
   action: 'retain' | 'delete';
   reason: string;
@@ -139,66 +130,14 @@ export interface DatabaseCleanupSummary {
 }
 
 /**
- * Mengeksekusi pembersihan database Firestore dengan aturan retensi akun admin yang ketat.
+ * Menjalankan pembersihan database Supabase melalui endpoint admin server-side yang aman.
  */
-export async function executeDatabaseCleanup(
-  db: Firestore,
-  options?: { clearLocalStorage?: boolean }
-): Promise<DatabaseCleanupSummary> {
-  const collectionsToProcess = [
-    'registrations',
-    'invoices',
-    'tutor_visits',
-    'tutor_registrations',
-    'tutor_assignments',
-    'managed_students',
-    'portal_credentials',
-    'admin_credentials',
-  ];
-
-  const summary: DatabaseCleanupSummary = {
-    deletedCount: 0,
-    retainedCount: 0,
-    details: [],
-  };
-
-  for (const colName of collectionsToProcess) {
-    const colRef = collection(db, colName);
-    const snapshot = await getDocs(colRef);
-    const deletedDocIds: string[] = [];
-    const retainedDocIds: string[] = [];
-
-    for (const docSnap of snapshot.docs) {
-      const docId = docSnap.id;
-      const data = docSnap.data();
-      const classification = classifyDocumentForCleanup(colName, docId, data);
-
-      if (classification.action === 'delete') {
-        await deleteDoc(doc(db, colName, docId));
-        deletedDocIds.push(docId);
-        summary.deletedCount++;
-      } else {
-        retainedDocIds.push(docId);
-        summary.retainedCount++;
-      }
-    }
-
-    summary.details.push({
-      collection: colName,
-      deletedDocIds,
-      retainedDocIds,
-    });
-  }
-
-  // Bersihkan cache LocalStorage jika opsi aktif dan berada di lingkungan browser
-  if (options?.clearLocalStorage && typeof window !== 'undefined') {
-    const cacheKeys = [
-      'bf_tutor_registrations_cache',
-      'bright_future_tutor_assignments_cache',
-      'bright_future_managed_students_cache',
-    ];
-    cacheKeys.forEach((key) => localStorage.removeItem(key));
-  }
-
-  return summary;
+export async function executeDatabaseCleanup(): Promise<{
+  success: boolean;
+  deletedCount?: number;
+  retainedCount?: number;
+  error?: string;
+}> {
+  const { executeServerDatabaseCleanup } = await import('../lib/supabase/accountsRepo');
+  return executeServerDatabaseCleanup();
 }

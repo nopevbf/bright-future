@@ -14,7 +14,7 @@ import {
   MapPin,
   Sparkles,
 } from 'lucide-react';
-import { FirestoreTutorRegistrationDoc } from '../../firebase';
+import type { TutorRegistrationRecord as FirestoreTutorRegistrationDoc } from '../../types/database';
 import { filterTutorApplications } from '../../utils/tutorManagement';
 
 interface TutorVerificationSubTabProps {

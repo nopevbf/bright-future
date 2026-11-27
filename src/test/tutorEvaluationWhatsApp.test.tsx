@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { TutorEvaluationWhatsApp } from '../components/tutor/TutorEvaluationWhatsApp';
 import { AssignedStudentSummary } from '../utils/tutorPairingResolver';
-import { FirestoreTutorVisitDoc } from '../firebase';
+import type { TutorVisitRecord as FirestoreTutorVisitDoc } from '../types/database';
 
 describe('TutorEvaluationWhatsApp Component (SQA-ISTQB & TDD)', () => {
   const mockStudents: AssignedStudentSummary[] = [

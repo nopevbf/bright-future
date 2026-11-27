@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Menu, X, Calculator, ArrowRight, LogIn } from 'lucide-react';
-import { AuthRole } from '../utils/sessionToken';
+import type { AuthRole } from '../types/database';
 
 interface NavbarProps {
   onOpenLogin: () => void;

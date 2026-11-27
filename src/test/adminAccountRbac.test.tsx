@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AccountManagementSubTab, AccountManagementSubTabProps } from '../components/admin/AccountManagementSubTab';
-import { AdminCredentialDoc, PortalCredentialDoc } from '../firebase';
+import { AdminCredentialDoc, PortalCredentialDoc } from '../types/database';
 
 describe('Admin Account Management RBAC Test Suite (ISTQB Grounded)', () => {
   const mockAdminCredential: AdminCredentialDoc = {

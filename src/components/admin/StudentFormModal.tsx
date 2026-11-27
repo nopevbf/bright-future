@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import {
   ManagedStudent,
   MAGELANG_DISTRICTS,
-  AVAILABLE_TUTORS,
 } from './studentData';
 
 interface StudentFormModalProps {
@@ -10,6 +9,7 @@ interface StudentFormModalProps {
   onClose: () => void;
   onSave: (student: ManagedStudent) => void;
   initialData?: ManagedStudent | null;
+  availableTutors?: string[];
 }
 
 export const StudentFormModal: React.FC<StudentFormModalProps> = ({
@@ -17,6 +17,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
   onClose,
   onSave,
   initialData,
+  availableTutors = [],
 }) => {
   const [studentName, setStudentName] = useState('');
   const [level, setLevel] = useState('SD UMUM');
@@ -27,7 +28,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
   const [whatsapp, setWhatsapp] = useState('');
   const [address, setAddress] = useState('');
   const [district, setDistrict] = useState('Secang');
-  const [tutorName, setTutorName] = useState('Kak Anindya, S.Pd.');
+  const [tutorName, setTutorName] = useState('Belum Ditugaskan');
   const [subjectsText, setSubjectsText] = useState('Matematika, Tematik');
   const [packageSessions, setPackageSessions] = useState(8);
   const [completedSessions, setCompletedSessions] = useState(0);
@@ -62,7 +63,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
       setWhatsapp('');
       setAddress('');
       setDistrict('Secang');
-      setTutorName('Kak Anindya, S.Pd.');
+      setTutorName('Belum Ditugaskan');
       setSubjectsText('Matematika, Tematik');
       setPackageSessions(8);
       setCompletedSessions(0);
@@ -305,7 +306,8 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                   onChange={(e) => setTutorName(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-[#2A2823]/15 text-xs focus:ring-2 focus:ring-[#3F5A46] outline-none cursor-pointer"
                 >
-                  {AVAILABLE_TUTORS.map((t, idx) => (
+                  <option value="Belum Ditugaskan">Belum Ditugaskan</option>
+                  {availableTutors.map((t, idx) => (
                     <option key={idx} value={t.split(' (')[0]}>
                       {t}
                     </option>

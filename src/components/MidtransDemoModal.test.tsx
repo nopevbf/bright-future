@@ -4,6 +4,7 @@ import React from 'react';
 import { MidtransDemoModal } from './MidtransDemoModal';
 import { SubmittedRegistration } from '../types';
 import { generateAndDownloadInvoicePdf } from '../utils/generateInvoicePdf';
+import { DEFAULT_MIDTRANS_SETTINGS, saveMidtransSettings } from '../utils/midtransSettings';
 
 vi.mock('../utils/generateInvoicePdf', () => ({
   generateAndDownloadInvoicePdf: vi.fn(),
@@ -26,6 +27,7 @@ describe('MidtransDemoModal Component (Direct Core API Checkout)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     sessionStorage.clear();
+    saveMidtransSettings({ ...DEFAULT_MIDTRANS_SETTINGS });
     global.fetch = vi.fn().mockImplementation(async (url: string, opts: any) => {
       const body = opts?.body ? JSON.parse(opts.body) : {};
       const method = body.paymentMethod || 'qris';
@@ -446,15 +448,12 @@ describe('MidtransDemoModal Component (Direct Core API Checkout)', () => {
   });
 
   it('TC-MDL-DYN-001: dynamically renders only enabled payment methods from settings', () => {
-    localStorage.setItem(
-      'bf_midtrans_settings',
-      JSON.stringify({
-        feeType: 'flat',
-        feeAmount: 4000,
-        isCustomerFee: true,
-        enabledMethods: ['qris', 'bni_va'],
-      })
-    );
+    saveMidtransSettings({
+      feeType: 'flat',
+      feeAmount: 4000,
+      isCustomerFee: true,
+      enabledMethods: ['qris', 'bni_va'],
+    });
 
     render(
       <MidtransDemoModal
@@ -469,15 +468,12 @@ describe('MidtransDemoModal Component (Direct Core API Checkout)', () => {
   });
 
   it('TC-MDL-FEE-001: renders fee breakdown (Biaya Layanan Midtrans) and grand total', () => {
-    localStorage.setItem(
-      'bf_midtrans_settings',
-      JSON.stringify({
-        feeType: 'flat',
-        feeAmount: 4000,
-        isCustomerFee: true,
-        enabledMethods: ['qris', 'bca_va'],
-      })
-    );
+    saveMidtransSettings({
+      feeType: 'flat',
+      feeAmount: 4000,
+      isCustomerFee: true,
+      enabledMethods: ['qris', 'bca_va'],
+    });
 
     render(
       <MidtransDemoModal

@@ -14,7 +14,7 @@ import {
   Loader2,
   CheckCircle2,
 } from 'lucide-react';
-import { AuthRole } from '../utils/sessionToken';
+import type { AuthRole } from '../types/database';
 
 export interface AuthTransitionOverlayProps {
   mode: 'login' | 'logout';

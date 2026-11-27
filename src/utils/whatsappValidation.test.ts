@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as registrationsRepo from '../lib/supabase/registrationsRepo';
 import {
   cleanNumericOnly,
   normalizeIndonesianPhone,
@@ -8,6 +9,9 @@ import {
 } from './whatsappValidation';
 
 describe('WhatsApp Validation for Student Registration Form', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
   describe('cleanNumericOnly (Tidak menerima huruf)', () => {
     it('removes all alphabet characters from input', () => {
       expect(cleanNumericOnly('0812abc345def')).toBe('0812345');
@@ -76,20 +80,33 @@ describe('WhatsApp Validation for Student Registration Form', () => {
     });
   });
 
-  describe('checkStudentWhatsappDuplicate', () => {
-    it('detects existing number from system database or Firestore', async () => {
+  describe('checkStudentWhatsappDuplicate (Zero-PII Supabase RPC)', () => {
+    it('detects existing number from Supabase RPC when normalized to 08...', async () => {
+      const rpcSpy = vi
+        .spyOn(registrationsRepo, 'checkWhatsappRegistered')
+        .mockResolvedValue({ isDuplicate: true });
+
       const result = await checkStudentWhatsappDuplicate('085173230198');
+      expect(rpcSpy).toHaveBeenCalledWith('085173230198');
       expect(result.isDuplicate).toBe(true);
-      expect(result.studentName).toBeTruthy();
+      expect(result.studentName).toBeUndefined();
     });
 
-    it('detects existing number even when formatted with +62', async () => {
+    it('normalizes +62 input before calling zero-PII RPC check', async () => {
+      const rpcSpy = vi
+        .spyOn(registrationsRepo, 'checkWhatsappRegistered')
+        .mockResolvedValue({ isDuplicate: true });
+
       const result = await checkStudentWhatsappDuplicate('+62 812-2894-5671');
+      expect(rpcSpy).toHaveBeenCalledWith('081228945671');
       expect(result.isDuplicate).toBe(true);
-      expect(result.studentName).toBe('Michelle Gunawan');
     });
 
     it('returns isDuplicate false for an unregistered phone number', async () => {
+      vi.spyOn(registrationsRepo, 'checkWhatsappRegistered').mockResolvedValue({
+        isDuplicate: false,
+      });
+
       const result = await checkStudentWhatsappDuplicate('089999988887');
       expect(result.isDuplicate).toBe(false);
     });

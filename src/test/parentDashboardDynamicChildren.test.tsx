@@ -2,13 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { ParentDashboard } from '../components/ParentDashboard';
-import { ManagedStudent } from '../components/admin/studentData';
-import { FirestoreRegistrationDoc } from '../firebase';
-
-// Mock firebase
-const mockUnsubscribe = vi.fn();
-let managedCallback: ((data: ManagedStudent[]) => void) | null = null;
-let regCallback: ((data: FirestoreRegistrationDoc[]) => void) | null = null;
+import type { ManagedStudent } from '../types/database';
+import * as supabaseModule from '../lib/supabase';
 
 const mockStudents: ManagedStudent[] = [
   {
@@ -67,36 +62,20 @@ const mockStudents: ManagedStudent[] = [
   },
 ];
 
-vi.mock('../firebase', async () => {
-  const actual = await vi.importActual('../firebase');
-  return {
-    ...actual,
-    subscribeToInvoices: vi.fn(() => vi.fn()),
-    subscribeToTutorAssignments: vi.fn(() => vi.fn()),
-    subscribeToManagedStudents: vi.fn((cb: any) => {
-      managedCallback = cb;
-      cb(mockStudents);
-      return mockUnsubscribe;
-    }),
-    subscribeToRegistrations: vi.fn((cb: any) => {
-      regCallback = cb;
-      cb([]);
-      return mockUnsubscribe;
-    }),
-    getLocalManagedStudents: vi.fn(() => mockStudents),
-    getLocalTutorAssignments: vi.fn(() => []),
-    updateInvoiceStatusInFirestore: vi.fn().mockResolvedValue(undefined),
-  };
-});
-
-describe('ParentDashboard Dynamic Children (SQA-ISTQB / TDD Red Phase)', () => {
+describe('ParentDashboard Dynamic Children (SQA-ISTQB / Supabase)', () => {
   const defaultProps = {
     onLogout: vi.fn(),
     onViewLanding: vi.fn(),
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
+    vi.spyOn(supabaseModule, 'fetchManagedStudents').mockResolvedValue(mockStudents);
+    vi.spyOn(supabaseModule, 'fetchTutorAssignments').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchInvoices').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchRegistrations').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'subscribeInvoices').mockReturnValue(() => {});
+    vi.spyOn(supabaseModule, 'subscribeRegistrations').mockReturnValue(() => {});
   });
 
   it('TC-PARENT-001: Displays student Kevin Pratama when Ibu Deasy Kurnia logs in with phone 0851-7323-0198', async () => {
@@ -109,12 +88,10 @@ describe('ParentDashboard Dynamic Children (SQA-ISTQB / TDD Red Phase)', () => {
     );
 
     await waitFor(() => {
-      // Kevin Pratama should be rendered as child
       const matches = screen.getAllByText(/Kevin Pratama/i);
       expect(matches.length).toBeGreaterThan(0);
     });
 
-    // Rayhan Kusuma should NOT be displayed as current child
     expect(screen.queryByText('Rayhan Kusuma (Kelas 5 SD)')).toBeNull();
   });
 
@@ -128,16 +105,12 @@ describe('ParentDashboard Dynamic Children (SQA-ISTQB / TDD Red Phase)', () => {
     );
 
     await waitFor(() => {
-      // Michelle Gunawan and Clarissa Gunawan should both be available
       const michelleMatches = screen.getAllByText(/Michelle Gunawan/i);
       expect(michelleMatches.length).toBeGreaterThan(0);
     });
 
-    // Check if child selector button for Clarissa exists
     const clarissaBtn = screen.getByText(/Clarissa/i);
     expect(clarissaBtn).toBeInTheDocument();
-
-    // Click on Clarissa
     fireEvent.click(clarissaBtn);
 
     await waitFor(() => {

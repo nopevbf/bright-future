@@ -3,6 +3,8 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { TutorWorksheetsModules } from '../components/tutor/TutorWorksheetsModules';
 import { FirestoreTutorVisitDoc, AssignedStudentSummary } from '../utils/tutorPairingResolver';
+import * as materialsUtils from '../utils/learningMaterials';
+import type { LearningMaterial } from '../types/database';
 
 describe('TutorWorksheetsModules Component (SQA-ISTQB & TDD)', { timeout: 15000 }, () => {
   const mockAssignedStudents: AssignedStudentSummary[] = [
@@ -43,8 +45,57 @@ describe('TutorWorksheetsModules Component (SQA-ISTQB & TDD)', { timeout: 15000 
     },
   ];
 
+  const sampleCatalog: LearningMaterial[] = [
+    {
+      id: 'mat-1',
+      type: 'lembar_kerja',
+      title: 'LKPD Sains Bab 4: Gerak Rotasi & Revolusi Bumi',
+      level: 'SD Kelas 5',
+      subject: 'IPAS',
+      category: 'sd',
+      description: 'Lembar kerja sains HOTS',
+      uploadedBy: 'Kak Anindya, S.Pd.',
+      uploaderRole: 'tutor',
+      status: 'disetujui',
+      createdAt: '2026-10-01',
+      updatedAt: '2026-10-01',
+    },
+    {
+      id: 'mat-2',
+      type: 'modul',
+      title: 'Modul Persamaan Linier Satu Variabel',
+      level: 'SMP Kelas 7',
+      subject: 'Matematika',
+      category: 'smp',
+      description: 'Modul aljabar dasar SMP',
+      uploadedBy: 'Kak Dimas, S.Si.',
+      uploaderRole: 'tutor',
+      status: 'disetujui',
+      createdAt: '2026-10-01',
+      updatedAt: '2026-10-01',
+    },
+    {
+      id: 'mat-3',
+      type: 'lembar_kerja',
+      title: 'Flashcard Fonik & Lembar Motorik Cerita Rakyat',
+      level: 'SD Kelas 1 - 2',
+      subject: 'Calistung',
+      category: 'flashcard',
+      description: 'Kartu baca fonik awal',
+      uploadedBy: 'Kak Anindya, S.Pd.',
+      uploaderRole: 'tutor',
+      status: 'disetujui',
+      createdAt: '2026-10-01',
+      updatedAt: '2026-10-01',
+    },
+  ];
+
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
+    vi.spyOn(materialsUtils, 'subscribeToLearningMaterials').mockImplementation((onUpdate) => {
+      onUpdate(sampleCatalog);
+      return () => {};
+    });
   });
 
   it('TC-TWM-001: renders breadcrumb, headline without (70 Menit), and 4 Bento KPI metrics', () => {

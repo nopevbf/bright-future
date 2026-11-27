@@ -11,7 +11,10 @@ import {
   AlertTriangle,
   X,
 } from 'lucide-react';
-import { FirestoreTutorRegistrationDoc, FirestoreTutorAssignmentDoc } from '../../firebase';
+import type {
+  TutorRegistrationRecord as FirestoreTutorRegistrationDoc,
+  TutorAssignmentRecord as FirestoreTutorAssignmentDoc,
+} from '../../types/database';
 import { ManagedStudent } from '../../types';
 import {
   resolveStudentsForTutor,
@@ -31,45 +34,6 @@ export interface ActiveTutorItem {
   isNewAccepted?: boolean;
   assignedStudents?: AssignedStudentSummary[];
 }
-
-export const BASE_ACTIVE_TUTORS: ActiveTutorItem[] = [
-  {
-    name: 'Kak Anindya, S.Pd.',
-    univ: 'Pendidikan Matematika UNY (IPK 3.88)',
-    spec: 'SD UMUM & Olimpiade Sains SD',
-    load: '6 Siswa Aktif',
-    status: 'Tersedia Sore',
-    rating: 4.9,
-    district: 'Mertoyudan & Magelang Selatan',
-  },
-  {
-    name: 'Kak Dimas Arya, S.Si.',
-    univ: 'Fisika MIPA UGM (IPK 3.82)',
-    spec: 'SD UMUM Matematika & SMP Fisika',
-    load: '8 Siswa Aktif',
-    status: 'On-Duty',
-    rating: 4.8,
-    district: 'Magelang Tengah & Secang',
-  },
-  {
-    name: 'Kak Sarah Larasati, M.Pd.',
-    univ: 'Magister Bahasa & Sastra Indonesia UNS',
-    spec: 'SD UMUM Tematik & Literasi Membaca',
-    load: '5 Siswa Aktif',
-    status: 'Tersedia',
-    rating: 4.9,
-    district: 'Magelang Utara & Kramat',
-  },
-  {
-    name: 'Kak Siti Rahma, S.Pd.',
-    univ: 'PGSD Universitas Muhammadiyah Magelang',
-    spec: 'Calistung Fonik & SD Kelas Rendah',
-    load: '7 Siswa Aktif',
-    status: 'Tersedia',
-    rating: 4.7,
-    district: 'Mertoyudan & Borobudur',
-  },
-];
 
 interface TutorManagementSubTabProps {
   acceptedApplicants: FirestoreTutorRegistrationDoc[];
@@ -94,8 +58,8 @@ export const TutorManagementSubTab: React.FC<TutorManagementSubTabProps> = ({
   const [tutorToDelete, setTutorToDelete] = useState<ActiveTutorItem | null>(null);
   const [confirmUnassignCheckbox, setConfirmUnassignCheckbox] = useState<boolean>(false);
 
-  // Sumber data dasar tutor aktif (menggunakan activeTutors bila disediakan)
-  const sourceTutors = activeTutors !== undefined ? activeTutors : BASE_ACTIVE_TUTORS;
+  // Sumber data tutor aktif berasal dari Supabase (tanpa fallback dummy lokal)
+  const sourceTutors = activeTutors ?? [];
 
   // Saring pelamar yang belum masuk dalam sourceTutors agar tidak ganda
   const applicantTutors: ActiveTutorItem[] = acceptedApplicants

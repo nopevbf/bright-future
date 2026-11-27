@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { EducationalLevel, SubmittedRegistration } from './types';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
@@ -16,47 +16,67 @@ import { CostCalculator } from './components/CostCalculator';
 import { TestimoniSection } from './components/TestimoniSection';
 import { FaqSection } from './components/FaqSection';
 import { RegistrationForm } from './components/RegistrationForm';
-import { LoginModal } from './components/LoginModal';
-import { MidtransDemoModal } from './components/MidtransDemoModal';
 import { Footer } from './components/Footer';
-import { TutorRegistrationModal } from './components/TutorRegistrationModal';
-import { AdminDashboard } from './components/AdminDashboard';
-import { TutorDashboard } from './components/TutorDashboard';
-import { StudentDashboard } from './components/StudentDashboard';
-import { ParentDashboard } from './components/ParentDashboard';
 import { MaintenanceModal } from './components/MaintenanceModal';
 import {
   isMaintenanceActive,
   getMaintenanceTargetTimestamp,
   disableMaintenanceMode,
+  syncMaintenanceMemoryState,
 } from './utils/maintenanceManager';
+import { saveMidtransSettings } from './utils/midtransSettings';
 import {
-  subscribeToMaintenanceStatus,
-  saveMaintenanceStatusToFirestore,
-  subscribeToMidtransSettings,
-} from './firebase';
+  subscribeMaintenanceStatus,
+  saveMaintenanceStatus,
+  subscribeMidtransSettings,
+} from './lib/supabase/settingsRepo';
+import {
+  getCurrentAuthSession,
+  onAuthSessionChange,
+  signOutSession,
+} from './lib/supabase/authService';
 import { AuthTransitionOverlay } from './components/AuthTransitionOverlay';
-import {
-  AuthRole,
-  getActiveSession,
-  getCurrentSession,
-  saveAuthSession,
-  clearActiveSession,
-} from './utils/sessionToken';
+import type { AuthRole, AuthSession } from './types/database';
+
+// Lazy-loaded heavy dashboards & modals for fast landing page initial load
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const TutorDashboard = lazy(() =>
+  import('./components/TutorDashboard').then((m) => ({ default: m.TutorDashboard }))
+);
+const StudentDashboard = lazy(() =>
+  import('./components/StudentDashboard').then((m) => ({ default: m.StudentDashboard }))
+);
+const ParentDashboard = lazy(() =>
+  import('./components/ParentDashboard').then((m) => ({ default: m.ParentDashboard }))
+);
+const LoginModal = lazy(() =>
+  import('./components/LoginModal').then((m) => ({ default: m.LoginModal }))
+);
+const MidtransDemoModal = lazy(() =>
+  import('./components/MidtransDemoModal').then((m) => ({ default: m.MidtransDemoModal }))
+);
+const TutorRegistrationModal = lazy(() =>
+  import('./components/TutorRegistrationModal').then((m) => ({ default: m.TutorRegistrationModal }))
+);
+
+const PortalLoader = () => (
+  <div className="min-h-screen bg-[#FAF7F1] flex items-center justify-center p-6">
+    <div className="flex flex-col items-center gap-3 text-center">
+      <div className="w-10 h-10 rounded-full border-3 border-[#3F5A46]/20 border-t-[#3F5A46] animate-spin" />
+      <p className="text-xs font-semibold text-[#6B675F]">Memuat portal Bright Future...</p>
+    </div>
+  </div>
+);
 
 export default function App() {
-  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(() => {
-    return !!getActiveSession('admin');
-  });
-  const [isTutorLoggedIn, setIsTutorLoggedIn] = useState<boolean>(() => {
-    return !!getActiveSession('tutor');
-  });
-  const [isSiswaLoggedIn, setIsSiswaLoggedIn] = useState<boolean>(() => {
-    return !!getActiveSession('siswa');
-  });
-  const [isOrangTuaLoggedIn, setIsOrangTuaLoggedIn] = useState<boolean>(() => {
-    return !!getActiveSession('orang_tua');
-  });
+  const [activeSession, setActiveSession] = useState<AuthSession | null>(null);
+  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
+  const [isTutorLoggedIn, setIsTutorLoggedIn] = useState<boolean>(false);
+  const [isSiswaLoggedIn, setIsSiswaLoggedIn] = useState<boolean>(false);
+  const [isOrangTuaLoggedIn, setIsOrangTuaLoggedIn] = useState<boolean>(false);
+
   const [transitionState, setTransitionState] = useState<{
     mode: 'login' | 'logout';
     role: AuthRole;
@@ -73,40 +93,46 @@ export default function App() {
   const [activeMidtransSubmission, setActiveMidtransSubmission] =
     useState<SubmittedRegistration | null>(null);
 
-  // Authenticated user identity states for dynamic portals
-  const [currentAdminName, setCurrentAdminName] = useState<string>(() => {
-    return sessionStorage.getItem('bf_admin_name') || 'Super Admin';
-  });
-  const [currentAdminEmail, setCurrentAdminEmail] = useState<string>(() => {
-    return sessionStorage.getItem('bf_admin_email') || 'admin@brightfuture.id';
-  });
-  const [currentAdminRole, setCurrentAdminRole] = useState<string>(() => {
-    return sessionStorage.getItem('bf_admin_role') || 'super_admin';
-  });
-  const [currentTutorName, setCurrentTutorName] = useState<string>(() => {
-    return sessionStorage.getItem('bf_tutor_name') || 'Kak Anindya, S.Pd.';
-  });
-  const [currentTutorEmail, setCurrentTutorEmail] = useState<string>(() => {
-    return sessionStorage.getItem('bf_tutor_email') || 'anindya.tutor@brightfuture.id';
-  });
-  const [currentStudentName, setCurrentStudentName] = useState<string>(() => {
-    return sessionStorage.getItem('bf_siswa_name') || 'Rayhan Kusuma';
-  });
-  const [currentStudentId, setCurrentStudentId] = useState<string>(() => {
-    return sessionStorage.getItem('bf_siswa_id') || 'BF-2026-09-8812';
-  });
-  const [currentParentName, setCurrentParentName] = useState<string>(() => {
-    return sessionStorage.getItem('bf_orang_tua_name') || 'Bunda Ratna Dewi';
-  });
-  const [currentParentPhone, setCurrentParentPhone] = useState<string>(() => {
-    return sessionStorage.getItem('bf_orang_tua_phone') || '0812-9876-5432';
-  });
+  const [currentAdminName, setCurrentAdminName] = useState<string>('Admin');
+  const [currentAdminEmail, setCurrentAdminEmail] = useState<string>('');
+  const [currentAdminRole, setCurrentAdminRole] = useState<string>('admin');
+  const [currentTutorName, setCurrentTutorName] = useState<string>('');
+  const [currentTutorEmail, setCurrentTutorEmail] = useState<string>('');
+  const [currentStudentName, setCurrentStudentName] = useState<string>('');
+  const [currentStudentId, setCurrentStudentId] = useState<string>('');
+  const [currentParentName, setCurrentParentName] = useState<string>('');
+  const [currentParentPhone, setCurrentParentPhone] = useState<string>('');
 
-  // Maintenance mode barrier states
   const [isMaintenanceMode, setIsMaintenanceMode] = useState<boolean>(() => isMaintenanceActive());
   const [maintenanceTargetTime, setMaintenanceTargetTime] = useState<number>(() =>
     getMaintenanceTargetTimestamp()
   );
+
+  const applySessionToState = (session: AuthSession | null) => {
+    setActiveSession(session);
+    if (!session) {
+      setIsAdminLoggedIn(false);
+      setIsTutorLoggedIn(false);
+      setIsSiswaLoggedIn(false);
+      setIsOrangTuaLoggedIn(false);
+      return;
+    }
+
+    if (session.role === 'admin') {
+      setCurrentAdminName(session.name);
+      setCurrentAdminEmail(session.identifier);
+      setCurrentAdminRole(session.subRole || 'admin');
+    } else if (session.role === 'tutor') {
+      setCurrentTutorName(session.name);
+      setCurrentTutorEmail(session.identifier);
+    } else if (session.role === 'siswa') {
+      setCurrentStudentName(session.name);
+      setCurrentStudentId(session.identifier);
+    } else if (session.role === 'orang_tua') {
+      setCurrentParentName(session.name);
+      setCurrentParentPhone(session.identifier);
+    }
+  };
 
   useEffect(() => {
     const handleMaintenanceChange = () => {
@@ -114,36 +140,34 @@ export default function App() {
       setMaintenanceTargetTime(getMaintenanceTargetTimestamp());
     };
     window.addEventListener('bf_maintenance_status_changed', handleMaintenanceChange);
-    window.addEventListener('storage', handleMaintenanceChange);
 
-    const unsubscribe = subscribeToMaintenanceStatus((data) => {
+    const unsubscribeMaint = subscribeMaintenanceStatus((data) => {
+      syncMaintenanceMemoryState(Boolean(data.isActive), data.targetTimestamp || 0);
       setIsMaintenanceMode(Boolean(data.isActive));
       setMaintenanceTargetTime(data.targetTimestamp || 0);
     });
 
-    const unsubscribeMidtrans = subscribeToMidtransSettings(() => {
-      // Global reactive event has been dispatched by firebase helper
+    const unsubscribeMidtrans = subscribeMidtransSettings((settings) => {
+      saveMidtransSettings(settings);
     });
 
     return () => {
       window.removeEventListener('bf_maintenance_status_changed', handleMaintenanceChange);
-      window.removeEventListener('storage', handleMaintenanceChange);
-      if (typeof unsubscribe === 'function') {
-        unsubscribe();
-      }
-      if (typeof unsubscribeMidtrans === 'function') {
-        unsubscribeMidtrans();
-      }
+      unsubscribeMaint();
+      unsubscribeMidtrans();
     };
   }, []);
 
-  // Route security guard: prevent URL bypass without a cryptographically valid token
+  // Sync Supabase Auth session & enforce strict URL hash route guard
   useEffect(() => {
-    const handleHashAndGuard = () => {
+    let mounted = true;
+
+    const enforceHashWithSession = (session: AuthSession | null) => {
+      if (!mounted) return;
       const hash = window.location.hash;
+
       if (hash === '#admin') {
-        const session = getActiveSession('admin');
-        if (session) {
+        if (session?.role === 'admin') {
           setIsAdminLoggedIn(true);
           setIsTutorLoggedIn(false);
           setIsSiswaLoggedIn(false);
@@ -153,8 +177,7 @@ export default function App() {
           window.location.hash = '';
         }
       } else if (hash === '#tutor') {
-        const session = getActiveSession('tutor');
-        if (session) {
+        if (session?.role === 'tutor') {
           setIsTutorLoggedIn(true);
           setIsAdminLoggedIn(false);
           setIsSiswaLoggedIn(false);
@@ -164,8 +187,7 @@ export default function App() {
           window.location.hash = '';
         }
       } else if (hash === '#siswa') {
-        const session = getActiveSession('siswa');
-        if (session) {
+        if (session?.role === 'siswa') {
           setIsSiswaLoggedIn(true);
           setIsAdminLoggedIn(false);
           setIsTutorLoggedIn(false);
@@ -175,8 +197,7 @@ export default function App() {
           window.location.hash = '';
         }
       } else if (hash === '#orangtua' || hash === '#wali') {
-        const session = getActiveSession('orang_tua');
-        if (session) {
+        if (session?.role === 'orang_tua') {
           setIsOrangTuaLoggedIn(true);
           setIsAdminLoggedIn(false);
           setIsTutorLoggedIn(false);
@@ -188,17 +209,38 @@ export default function App() {
       }
     };
 
-    handleHashAndGuard();
-    window.addEventListener('hashchange', handleHashAndGuard);
-    return () => window.removeEventListener('hashchange', handleHashAndGuard);
+    void getCurrentAuthSession().then((session) => {
+      if (!mounted) return;
+      applySessionToState(session);
+      enforceHashWithSession(session);
+    });
+
+    const unsubAuth = onAuthSessionChange((session) => {
+      if (!mounted) return;
+      applySessionToState(session);
+      enforceHashWithSession(session);
+    });
+
+    const onHashChange = () => {
+      void getCurrentAuthSession().then((session) => {
+        enforceHashWithSession(session || activeSession);
+      });
+    };
+
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      mounted = false;
+      unsubAuth();
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, []);
 
   const handleTriggerLoginTransition = (
     role: AuthRole,
-    user: { name?: string; identifier?: string; role?: string }
+    user: { name?: string; identifier?: string; role?: string; session?: AuthSession }
   ) => {
     setIsLoginOpen(false);
-    const resolvedName = user.name || (role === 'admin' ? 'Super Admin' : 'Pengguna Portal');
+    const resolvedName = user.name || 'Pengguna Portal';
     const resolvedIdentifier = user.identifier || '';
 
     setTransitionState({
@@ -206,11 +248,9 @@ export default function App() {
       role,
       userName: resolvedName,
       onComplete: () => {
-        saveAuthSession(role, {
-          name: resolvedName,
-          identifier: resolvedIdentifier,
-          role: user.role,
-        });
+        if (user.session) {
+          applySessionToState(user.session);
+        }
 
         if (role === 'admin') {
           setCurrentAdminName(resolvedName);
@@ -257,7 +297,8 @@ export default function App() {
       role,
       userName,
       onComplete: () => {
-        clearActiveSession();
+        void signOutSession();
+        setActiveSession(null);
         setIsAdminLoggedIn(false);
         setIsTutorLoggedIn(false);
         setIsSiswaLoggedIn(false);
@@ -307,7 +348,6 @@ export default function App() {
     scrollToRegistration();
   };
 
-  // Interactive Login/Logout Transition Screen with Animated Delay
   if (transitionState) {
     return (
       <AuthTransitionOverlay
@@ -320,132 +360,117 @@ export default function App() {
     );
   }
 
-  // If Admin is logged in, show the Admin Operational Dashboard
   if (isAdminLoggedIn) {
     return (
-      <AdminDashboard
-        onLogout={() => handleTriggerLogoutTransition('admin', currentAdminName)}
-        onViewLanding={() => {
-          setIsAdminLoggedIn(false);
-          window.location.hash = '';
-        }}
-        adminName={currentAdminName}
-        adminEmail={currentAdminEmail}
-        adminRole={currentAdminRole}
-      />
+      <Suspense fallback={<PortalLoader />}>
+        <AdminDashboard
+          onLogout={() => handleTriggerLogoutTransition('admin', currentAdminName)}
+          onViewLanding={() => {
+            setIsAdminLoggedIn(false);
+            window.location.hash = '';
+          }}
+          adminName={currentAdminName}
+          adminEmail={currentAdminEmail}
+          adminRole={currentAdminRole}
+        />
+      </Suspense>
     );
   }
 
-  // If Tutor is logged in, show the Tutor Field Portal
   if (isTutorLoggedIn) {
     return (
-      <TutorDashboard
-        onLogout={() => handleTriggerLogoutTransition('tutor', currentTutorName)}
-        onViewLanding={() => {
-          setIsTutorLoggedIn(false);
-          window.location.hash = '';
-        }}
-        tutorName={currentTutorName}
-        tutorEmail={currentTutorEmail}
-      />
+      <Suspense fallback={<PortalLoader />}>
+        <TutorDashboard
+          onLogout={() => handleTriggerLogoutTransition('tutor', currentTutorName)}
+          onViewLanding={() => {
+            setIsTutorLoggedIn(false);
+            window.location.hash = '';
+          }}
+          tutorName={currentTutorName}
+          tutorEmail={currentTutorEmail}
+        />
+      </Suspense>
     );
   }
 
-  // If Siswa is logged in, show the Student Learning Portal
   if (isSiswaLoggedIn) {
     return (
-      <StudentDashboard
-        onLogout={() => handleTriggerLogoutTransition('siswa', currentStudentName)}
-        onViewLanding={() => {
-          setIsSiswaLoggedIn(false);
-          window.location.hash = '';
-        }}
-        studentName={currentStudentName}
-        studentId={currentStudentId}
-      />
+      <Suspense fallback={<PortalLoader />}>
+        <StudentDashboard
+          onLogout={() => handleTriggerLogoutTransition('siswa', currentStudentName)}
+          onViewLanding={() => {
+            setIsSiswaLoggedIn(false);
+            window.location.hash = '';
+          }}
+          studentName={currentStudentName}
+          studentId={currentStudentId}
+        />
+      </Suspense>
     );
   }
 
-  // If Orang Tua is logged in, show the Parent Tracking Portal
   if (isOrangTuaLoggedIn) {
     return (
-      <ParentDashboard
-        onLogout={() => handleTriggerLogoutTransition('orang_tua', currentParentName)}
-        onViewLanding={() => {
-          setIsOrangTuaLoggedIn(false);
-          window.location.hash = '';
-        }}
-        parentName={currentParentName}
-        parentPhone={currentParentPhone}
-      />
+      <Suspense fallback={<PortalLoader />}>
+        <ParentDashboard
+          onLogout={() => handleTriggerLogoutTransition('orang_tua', currentParentName)}
+          onViewLanding={() => {
+            setIsOrangTuaLoggedIn(false);
+            window.location.hash = '';
+          }}
+          parentName={currentParentName}
+          parentPhone={currentParentPhone}
+        />
+      </Suspense>
     );
   }
 
   return (
     <div className="min-h-screen bg-[#FAF7F1] text-[#2A2823] flex flex-col selection:bg-[#6F8F76]/25 selection:text-[#3F5A46]">
-      {/* Fixed Navigation Bar */}
       <Navbar
         onOpenLogin={() => setIsLoginOpen(true)}
         onOpenCalculator={() => setIsCalculatorModalOpen(true)}
         onSelectRegister={scrollToRegistration}
         currentUser={
-          (() => {
-            const session = getCurrentSession();
-            return session ? { name: session.name, role: session.role, identifier: session.identifier } : null;
-          })()
+          activeSession
+            ? {
+                name: activeSession.name,
+                role: activeSession.role,
+                identifier: activeSession.identifier,
+              }
+            : null
         }
         onOpenDashboard={() => {
-          const session = getCurrentSession();
-          if (!session) return;
-          if (session.role === 'admin') {
+          if (!activeSession) return;
+          if (activeSession.role === 'admin') {
             setIsAdminLoggedIn(true);
             window.location.hash = '#admin';
-          } else if (session.role === 'tutor') {
+          } else if (activeSession.role === 'tutor') {
             setIsTutorLoggedIn(true);
             window.location.hash = '#tutor';
-          } else if (session.role === 'siswa') {
+          } else if (activeSession.role === 'siswa') {
             setIsSiswaLoggedIn(true);
             window.location.hash = '#siswa';
-          } else if (session.role === 'orang_tua') {
+          } else if (activeSession.role === 'orang_tua') {
             setIsOrangTuaLoggedIn(true);
             window.location.hash = '#orangtua';
           }
         }}
       />
 
-      {/* Main Landing Sections */}
       <main className="flex-1 pt-20 sm:pt-24">
-        {/* 1. Hero Section */}
         <HeroSection
           onSelectRegister={scrollToRegistration}
           onExploreWorkflow={scrollToCaraBelajar}
         />
-
-        {/* 2. Program Belajar (4 Jenjang) */}
         <ProgramSection onSelectProgram={handleSelectProgram} />
-
-        {/* 3. Tentang Kami & Bento Metrics */}
         <TentangSection />
-
-        {/* 4. Profil Tutor Publik */}
         <TutorSection onRequestTutor={handleRequestTutor} />
-
-        {/* 5. Galeri Aktivitas & Modul Belajar */}
         <GaleriSection />
-
-        {/* 6. 4 Langkah Cara Belajar House-to-House */}
         <CaraBelajarSection />
-
-        {/* 7. Interactive Cost Calculator Section */}
         <CostCalculator onApplyPlan={handleApplyCalculatedPlan} />
-
-        {/* 8. Testimoni Orang Tua */}
         <TestimoniSection />
-
-        {/* 9. FAQ Interaktif */}
         <FaqSection />
-
-        {/* 10. Form Pendaftaran Siswa Baru */}
         <RegistrationForm
           initialLevel={selectedLevel}
           initialNotes={tutorNotes}
@@ -455,13 +480,11 @@ export default function App() {
         />
       </main>
 
-      {/* Footer */}
       <Footer
         onOpenAdminLogin={() => setIsLoginOpen(true)}
         onOpenTutorRegister={() => setIsTutorRegisterOpen(true)}
       />
 
-      {/* Floating WhatsApp Hotline Button */}
       <a
         href="https://wa.me/6285173230198?text=Halo%20Admin%20Bright%20Future%2C%20saya%20ingin%20konsultasi%20jadwal%20bimbel%20privat%20di%20Kabupaten%20Magelang"
         target="_blank"
@@ -475,26 +498,26 @@ export default function App() {
         <span className="hidden sm:inline font-bold text-xs">WhatsApp Hotline</span>
       </a>
 
-      {/* Multi-role Login Portal Modal with Admin & Tutor Authentication */}
       {isLoginOpen && (
-        <LoginModal
-          onClose={() => setIsLoginOpen(false)}
-          onAdminLoginSuccess={(user) => {
-            handleTriggerLoginTransition('admin', user || { name: 'Super Admin', identifier: 'admin@brightfuture.id', role: 'super_admin' });
-          }}
-          onTutorLoginSuccess={(user) => {
-            handleTriggerLoginTransition('tutor', user || { name: 'Kak Anindya, S.Pd.', identifier: 'anindya.tutor@brightfuture.id' });
-          }}
-          onSiswaLoginSuccess={(user) => {
-            handleTriggerLoginTransition('siswa', user || { name: 'Rayhan Kusuma', identifier: 'BF-2026-09-8812' });
-          }}
-          onOrangTuaLoginSuccess={(user) => {
-            handleTriggerLoginTransition('orang_tua', user || { name: 'Bunda Ratna Dewi', identifier: '0812-9876-5432' });
-          }}
-        />
+        <Suspense fallback={null}>
+          <LoginModal
+            onClose={() => setIsLoginOpen(false)}
+            onAdminLoginSuccess={(user) => {
+              if (user) handleTriggerLoginTransition('admin', user);
+            }}
+            onTutorLoginSuccess={(user) => {
+              if (user) handleTriggerLoginTransition('tutor', user);
+            }}
+            onSiswaLoginSuccess={(user) => {
+              if (user) handleTriggerLoginTransition('siswa', user);
+            }}
+            onOrangTuaLoginSuccess={(user) => {
+              if (user) handleTriggerLoginTransition('orang_tua', user);
+            }}
+          />
+        </Suspense>
       )}
 
-      {/* Calculator Modal Triggered from Header */}
       {isCalculatorModalOpen && (
         <CostCalculator
           isModal
@@ -503,27 +526,28 @@ export default function App() {
         />
       )}
 
-      {/* Midtrans Snap Interactive Simulator Demo */}
       {activeMidtransSubmission && (
-        <MidtransDemoModal
-          submission={activeMidtransSubmission}
-          onClose={() => setActiveMidtransSubmission(null)}
-        />
+        <Suspense fallback={null}>
+          <MidtransDemoModal
+            submission={activeMidtransSubmission}
+            onClose={() => setActiveMidtransSubmission(null)}
+          />
+        </Suspense>
       )}
 
-      {/* Tutor Registration Modal */}
       {isTutorRegisterOpen && (
-        <TutorRegistrationModal onClose={() => setIsTutorRegisterOpen(false)} />
+        <Suspense fallback={null}>
+          <TutorRegistrationModal onClose={() => setIsTutorRegisterOpen(false)} />
+        </Suspense>
       )}
 
-      {/* Maintenance Barrier Modal with 7-Day Countdown */}
       {isMaintenanceMode && (
         <MaintenanceModal
           isOpen={isMaintenanceMode}
           targetTimestamp={maintenanceTargetTime}
           onDeactivate={() => {
             disableMaintenanceMode();
-            saveMaintenanceStatusToFirestore(false, 0).catch(console.warn);
+            saveMaintenanceStatus(false, 0).catch(console.warn);
             setIsMaintenanceMode(false);
           }}
         />

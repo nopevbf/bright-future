@@ -6,7 +6,10 @@ import {
   REGISTRATION_EXPIRY_MS,
   purgeExpiredRegistrationsAndInvoices,
 } from './registrationExpiry';
-import { FirestoreRegistrationDoc, FirestoreInvoiceDoc } from '../firebase';
+import type {
+  RegistrationRecord as FirestoreRegistrationDoc,
+  InvoiceRecord as FirestoreInvoiceDoc,
+} from '../types/database';
 
 describe('SQA-ISTQB & TDD: Registration & Invoice 24-Hour Expiry Logic', () => {
   const baseTime = new Date('2026-10-27T12:00:00.000Z');

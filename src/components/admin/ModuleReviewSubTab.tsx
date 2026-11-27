@@ -8,6 +8,7 @@ import {
   MaterialType,
   MaterialStatus,
 } from '../../utils/learningMaterials';
+import { normalizeMaterialStatus } from '../../lib/supabase/mappers';
 
 export interface ModuleReviewSubTabProps {
   adminName?: string;
@@ -16,7 +17,7 @@ export interface ModuleReviewSubTabProps {
 export const ModuleReviewSubTab: React.FC<ModuleReviewSubTabProps> = ({
   adminName = 'Super Admin',
 }) => {
-  const [materials, setMaterials] = useState<LearningMaterial[]>(() => fetchLearningMaterials());
+  const [materials, setMaterials] = useState<LearningMaterial[]>([]);
   const [statusFilter, setStatusFilter] = useState<'all' | MaterialStatus>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | MaterialType>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -68,7 +69,8 @@ export const ModuleReviewSubTab: React.FC<ModuleReviewSubTabProps> = ({
   };
 
   const filteredMaterials = materials.filter((m) => {
-    if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+    const normStatus = normalizeMaterialStatus(m.status);
+    if (statusFilter !== 'all' && normStatus !== normalizeMaterialStatus(statusFilter)) return false;
     if (typeFilter !== 'all' && m.type !== typeFilter) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -81,9 +83,9 @@ export const ModuleReviewSubTab: React.FC<ModuleReviewSubTabProps> = ({
     return true;
   });
 
-  const underReviewCount = materials.filter((m) => m.status === 'under_review').length;
-  const publishedCount = materials.filter((m) => m.status === 'published').length;
-  const rejectedCount = materials.filter((m) => m.status === 'rejected').length;
+  const underReviewCount = materials.filter((m) => normalizeMaterialStatus(m.status) === 'menunggu_review').length;
+  const publishedCount = materials.filter((m) => normalizeMaterialStatus(m.status) === 'disetujui').length;
+  const rejectedCount = materials.filter((m) => normalizeMaterialStatus(m.status) === 'ditolak').length;
 
   return (
     <div className="space-y-6 animate-fade-in" data-testid="module-review-subtab">
@@ -269,9 +271,10 @@ export const ModuleReviewSubTab: React.FC<ModuleReviewSubTabProps> = ({
           </div>
         ) : (
           filteredMaterials.map((item) => {
-            const isUnderReview = item.status === 'under_review';
-            const isPublished = item.status === 'published';
-            const isRejected = item.status === 'rejected';
+            const norm = normalizeMaterialStatus(item.status);
+            const isUnderReview = norm === 'menunggu_review';
+            const isPublished = norm === 'disetujui';
+            const isRejected = norm === 'ditolak';
 
             return (
               <div

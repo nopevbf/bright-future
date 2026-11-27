@@ -2,14 +2,15 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TutorDashboard } from '../components/TutorDashboard';
-import * as firebaseModule from '../firebase';
+import * as supabaseModule from '../lib/supabase';
 
-// Mock Firebase subscriptions
-vi.mock('../firebase', async (importOriginal) => {
-  const actual = await importOriginal<typeof firebaseModule>();
-  return {
-    ...actual,
-    subscribeToTutorVisits: vi.fn((callback) => {
+describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supabase)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(supabaseModule, 'fetchManagedStudents').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchTutorAssignments').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchLearningMaterials').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'subscribeTutorVisits').mockImplementation((callback) => {
       callback([
         {
           id: 'visit-test-1',
@@ -35,25 +36,10 @@ vi.mock('../firebase', async (importOriginal) => {
         },
       ]);
       return () => {};
-    }),
-    subscribeToTutorAssignments: vi.fn((callback) => {
-      callback([]);
-      return () => {};
-    }),
-    subscribeToManagedStudents: vi.fn((callback) => {
-      callback([]);
-      return () => {};
-    }),
-    updateTutorVisitInFirestore: vi.fn().mockResolvedValue(true),
-  };
-});
-
-describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & TDD)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+    });
+    vi.spyOn(supabaseModule, 'upsertTutorVisit').mockResolvedValue(undefined);
   });
 
-  // TC-DYN-HONOR-001: Honor reflects real completed sessions multiplied by rate
   it('TC-DYN-HONOR-001: calculates dynamic honor accumulation from real finished visits', async () => {
     render(
       <TutorDashboard
@@ -63,20 +49,15 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & TDD)',
       />
     );
 
-    // 1 session finished out of 2 = 1 * 40.000 = Rp 40.000
     await waitFor(() => {
       const honorTitle = screen.getByText(/Honor Akumulasi/i);
       expect(honorTitle).toBeInTheDocument();
-      // Look for the dynamic honor value container
       expect(screen.getByTestId('dynamic-tutor-honor')).toHaveTextContent(/Rp\s*40\.000/);
       expect(screen.getByTestId('dynamic-tutor-session-count')).toHaveTextContent(/1 Sesi/);
     });
   });
 
-  // TC-ROUTE-START-001: Route shows waiting status until tutor clicks Mulai Sesi
-  it('TC-ROUTE-START-001: clicking Mulai Sesi triggers active session status in Firestore and starts live session', async () => {
-    const updateSpy = vi.spyOn(firebaseModule, 'updateTutorVisitInFirestore');
-
+  it('TC-ROUTE-START-001: clicking Mulai Sesi triggers upsertTutorVisit with status berlangsung', async () => {
     render(
       <TutorDashboard
         onLogout={vi.fn()}
@@ -85,15 +66,14 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & TDD)',
       />
     );
 
-    // Find and click "Mulai Sesi"
-    const startButtons = screen.getAllByRole('button', { name: /Mulai Sesi/i });
+    const startButtons = await screen.findAllByRole('button', { name: /Mulai Sesi/i });
     expect(startButtons.length).toBeGreaterThan(0);
     fireEvent.click(startButtons[0]);
 
-    // Should call updateTutorVisitInFirestore with status: 'berlangsung'
     await waitFor(() => {
-      expect(updateSpy).toHaveBeenCalledWith(
+      expect(supabaseModule.upsertTutorVisit).toHaveBeenCalledWith(
         expect.objectContaining({
+          id: 'visit-test-1',
           status: 'berlangsung',
         })
       );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { FirestoreRegistrationDoc } from '../../firebase';
+import type { RegistrationRecord as FirestoreRegistrationDoc } from '../../types/database';
 import { parseSessionsPerWeek } from '../../utils/pricing';
 import {
   getMidtransSettings,

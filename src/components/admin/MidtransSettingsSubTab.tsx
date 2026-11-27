@@ -7,9 +7,9 @@ import {
   MidtransSettingsConfig,
 } from '../../utils/midtransSettings';
 import {
-  saveMidtransSettingsToFirestore,
-  subscribeToMidtransSettings,
-} from '../../firebase';
+  saveMidtransSettingsToDb as saveMidtransSettingsToFirestore,
+  subscribeMidtransSettings as subscribeToMidtransSettings,
+} from '../../lib/supabase/settingsRepo';
 import {
   CreditCard,
   Building,

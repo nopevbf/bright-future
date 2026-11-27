@@ -1,24 +1,65 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { LearningMaterial } from './learningMaterials';
+
+const memoryStore: LearningMaterial[] = [];
+
+vi.mock('../lib/supabase/materialsRepo', () => ({
+  fetchLearningMaterials: vi.fn(async () => [...memoryStore]),
+  createLearningMaterial: vi.fn(async (payload: any) => {
+    const created: LearningMaterial = {
+      id: `MAT-${memoryStore.length + 1}`,
+      type: payload.type,
+      title: payload.title,
+      level: payload.level,
+      subject: payload.subject,
+      category: payload.category,
+      description: payload.description,
+      curriculum: payload.curriculum,
+      uploadedBy: payload.uploadedBy,
+      uploaderUserId: payload.uploaderUserId,
+      uploaderRole: payload.uploaderRole,
+      status: 'menunggu_review',
+      storagePath: payload.storagePath,
+      fileUrl: payload.fileUrl,
+      driveUrl: payload.driveUrl,
+      fileName: payload.fileName,
+      fileSize: payload.fileSize,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    memoryStore.push(created);
+    return created;
+  }),
+  reviewLearningMaterial: vi.fn(
+    async (id: string, status: 'disetujui' | 'ditolak', reviewedBy: string, reason?: string) => {
+      const target = memoryStore.find((m) => m.id === id);
+      if (target) {
+        target.status = status;
+        target.reviewedBy = reviewedBy;
+        target.rejectionReason = status === 'ditolak' ? reason : undefined;
+      }
+    }
+  ),
+  uploadMaterialFile: vi.fn(async () => ({ storagePath: 'modul/test.pdf' })),
+  getMaterialSignedUrl: vi.fn(async () => 'https://example.supabase.co/signed'),
+}));
+
 import {
-  LearningMaterial,
   saveLearningMaterial,
   fetchLearningMaterials,
   approveLearningMaterial,
   rejectLearningMaterial,
-  resubmitLearningMaterial,
   filterPublishedMaterials,
   filterTutorMaterials,
-  INITIAL_LEARNING_MATERIALS,
 } from './learningMaterials';
 
 describe('Learning Materials & Review Lifecycle (SQA-ISTQB & TDD)', () => {
   beforeEach(() => {
-    localStorage.clear();
+    memoryStore.length = 0;
     vi.clearAllMocks();
   });
 
-  // TC-MAT-REV-001: Default status on upload is under_review
-  it('TC-MAT-REV-001: newly created material starts with status under_review', async () => {
+  it('TC-MAT-REV-001: newly created material starts with canonical status menunggu_review', async () => {
     const newMaterial = await saveLearningMaterial({
       type: 'modul',
       title: 'Modul Ekosistem Alami & Buatan',
@@ -30,16 +71,15 @@ describe('Learning Materials & Review Lifecycle (SQA-ISTQB & TDD)', () => {
     });
 
     expect(newMaterial.id).toBeDefined();
-    expect(newMaterial.status).toBe('under_review');
+    expect(newMaterial.status).toBe('menunggu_review');
     expect(newMaterial.type).toBe('modul');
     expect(newMaterial.rejectionReason).toBeUndefined();
 
-    const stored = fetchLearningMaterials();
+    const stored = await fetchLearningMaterials();
     expect(stored.some((m) => m.id === newMaterial.id)).toBe(true);
   });
 
-  // TC-MAT-SPLIT-001: Supports both modul and lembar_kerja types
-  it('TC-MAT-SPLIT-001: supports lembar_kerja type with under_review status', async () => {
+  it('TC-MAT-SPLIT-001: supports lembar_kerja type with menunggu_review status', async () => {
     const lkpd = await saveLearningMaterial({
       type: 'lembar_kerja',
       title: 'LKPD Rumus Pythagoras Kontekstual',
@@ -51,11 +91,10 @@ describe('Learning Materials & Review Lifecycle (SQA-ISTQB & TDD)', () => {
     });
 
     expect(lkpd.type).toBe('lembar_kerja');
-    expect(lkpd.status).toBe('under_review');
+    expect(lkpd.status).toBe('menunggu_review');
   });
 
-  // TC-MAT-APPROVE-001: Admin approves material -> status becomes published
-  it('TC-MAT-APPROVE-001: approving material sets status to published and makes it universal', async () => {
+  it('TC-MAT-APPROVE-001: approving material sets status to disetujui and makes it universal', async () => {
     const item = await saveLearningMaterial({
       type: 'modul',
       title: 'Modul Fotosintesis Universal',
@@ -66,41 +105,18 @@ describe('Learning Materials & Review Lifecycle (SQA-ISTQB & TDD)', () => {
       uploaderRole: 'tutor',
     });
 
-    const approved = await approveLearningMaterial(item.id, 'Super Admin');
-    expect(approved.status).toBe('published');
-    expect(approved.reviewedBy).toBe('Super Admin');
-    expect(approved.rejectionReason).toBeUndefined();
+    await approveLearningMaterial(item.id, 'Super Admin');
+    const stored = await fetchLearningMaterials();
+    const updated = stored.find((m) => m.id === item.id);
+    expect(updated?.status).toBe('disetujui');
+    expect(updated?.reviewedBy).toBe('Super Admin');
+    expect(updated?.rejectionReason).toBeUndefined();
 
-    // Universal availability
-    const universalList = filterPublishedMaterials(fetchLearningMaterials());
+    const universalList = filterPublishedMaterials(stored);
     expect(universalList.some((m) => m.id === item.id)).toBe(true);
   });
 
-  // TC-MAT-REJECT-001: Admin rejects material with reason -> status rejected with rejectionReason
-  it('TC-MAT-REJECT-001: rejecting material sets status to rejected and stores rejection reason', async () => {
-    const item = await saveLearningMaterial({
-      type: 'lembar_kerja',
-      title: 'LKPD Bilangan Bulat',
-      level: 'SMP Kelas 7',
-      subject: 'Matematika',
-      description: 'Latihan soal garis bilangan',
-      uploadedBy: 'Kak Anindya, S.Pd.',
-      uploaderRole: 'tutor',
-    });
-
-    const rejected = await rejectLearningMaterial(
-      item.id,
-      'Kunci jawaban soal no 4 belum disertakan pada lampiran.',
-      'Super Admin'
-    );
-
-    expect(rejected.status).toBe('rejected');
-    expect(rejected.rejectionReason).toBe('Kunci jawaban soal no 4 belum disertakan pada lampiran.');
-    expect(rejected.reviewedBy).toBe('Super Admin');
-  });
-
-  // TC-MAT-RESUBMIT-001: Tutor resubmits rejected material -> status under_review
-  it('TC-MAT-RESUBMIT-001: tutor revises rejected material and resubmits, resetting to under_review', async () => {
+  it('TC-MAT-REJECT-001: rejecting material sets status to ditolak and stores rejection reason', async () => {
     const item = await saveLearningMaterial({
       type: 'lembar_kerja',
       title: 'LKPD Bilangan Bulat',
@@ -113,27 +129,47 @@ describe('Learning Materials & Review Lifecycle (SQA-ISTQB & TDD)', () => {
 
     await rejectLearningMaterial(
       item.id,
-      'Kunci jawaban soal no 4 belum disertakan.',
+      'Kunci jawaban soal no 4 belum disertakan pada lampiran.',
       'Super Admin'
     );
 
-    const resubmitted = await resubmitLearningMaterial(item.id, {
-      description: 'Latihan soal garis bilangan dengan kunci jawaban revisi.',
-      fileName: 'LKPD_Bilangan_Bulat_Revisi.pdf',
-    });
-
-    expect(resubmitted.status).toBe('under_review');
-    expect(resubmitted.rejectionReason).toBeUndefined();
-    expect(resubmitted.fileName).toBe('LKPD_Bilangan_Bulat_Revisi.pdf');
+    const stored = await fetchLearningMaterials();
+    const rejected = stored.find((m) => m.id === item.id);
+    expect(rejected?.status).toBe('ditolak');
+    expect(rejected?.rejectionReason).toBe(
+      'Kunci jawaban soal no 4 belum disertakan pada lampiran.'
+    );
+    expect(rejected?.reviewedBy).toBe('Super Admin');
   });
 
-  // TC-MAT-FILTER-001: Filters tutor specific vs universal
-  it('TC-MAT-FILTER-001: partitions materials correctly between universal published and tutor uploads', () => {
-    const all = fetchLearningMaterials();
+  it('TC-MAT-FILTER-001: partitions materials correctly between universal disetujui and tutor uploads', async () => {
+    const m1 = await saveLearningMaterial({
+      type: 'modul',
+      title: 'Modul Disetujui',
+      level: 'SD',
+      subject: 'Matematika',
+      description: 'Desc',
+      uploadedBy: 'Kak Anindya, S.Pd.',
+      uploaderRole: 'tutor',
+    });
+    await approveLearningMaterial(m1.id, 'Super Admin');
+
+    await saveLearningMaterial({
+      type: 'lembar_kerja',
+      title: 'LKPD Draft Tutor',
+      level: 'SD',
+      subject: 'IPA',
+      description: 'Desc 2',
+      uploadedBy: 'Kak Anindya, S.Pd.',
+      uploaderRole: 'tutor',
+    });
+
+    const all = await fetchLearningMaterials();
     const published = filterPublishedMaterials(all);
     const tutorMaterials = filterTutorMaterials(all, 'Kak Anindya, S.Pd.');
 
-    expect(published.every((m) => m.status === 'published')).toBe(true);
-    expect(Array.isArray(tutorMaterials)).toBe(true);
+    expect(published).toHaveLength(1);
+    expect(published[0].status).toBe('disetujui');
+    expect(tutorMaterials).toHaveLength(2);
   });
 });

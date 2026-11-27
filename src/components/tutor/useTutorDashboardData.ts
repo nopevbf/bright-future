@@ -1,0 +1,235 @@
+import { useState, useEffect, useCallback } from 'react';
+import {
+  fetchManagedStudents,
+  fetchTutorAssignments,
+  subscribeTutorVisits,
+  upsertTutorVisit,
+  completeTutorVisit,
+} from '../../lib/supabase';
+import type {
+  ManagedStudent,
+  TutorAssignmentRecord,
+  TutorVisitRecord,
+} from '../../types/database';
+import {
+  resolveStudentsForTutor,
+  buildTutorVisitsFromAssignedStudents,
+  AssignedStudentSummary,
+} from '../../utils/tutorPairingResolver';
+import { useVisibilityRevalidation } from '../../hooks/useVisibilityRevalidation';
+
+export function useTutorDashboardData(tutorName: string) {
+  const [managedStudents, setManagedStudents] = useState<ManagedStudent[]>([]);
+  const [assignments, setAssignments] = useState<TutorAssignmentRecord[]>([]);
+  const [dbVisits, setDbVisits] = useState<TutorVisitRecord[]>([]);
+  const [assignedStudents, setAssignedStudents] = useState<AssignedStudentSummary[]>([]);
+  const [visits, setVisits] = useState<TutorVisitRecord[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string>('');
+  const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
+  const [isSubmittingVisit, setIsSubmittingVisit] = useState<boolean>(false);
+
+  const rebuildView = useCallback(
+    (
+      nextManaged: ManagedStudent[],
+      nextAssignments: TutorAssignmentRecord[],
+      nextDbVisits: TutorVisitRecord[]
+    ) => {
+      const resolved = resolveStudentsForTutor(tutorName, nextManaged, nextAssignments);
+      setAssignedStudents(resolved);
+
+      const built = buildTutorVisitsFromAssignedStudents(resolved, nextDbVisits);
+      const cleanTutorName = (tutorName || '').toLowerCase().trim();
+      const combined = [...built];
+
+      for (const dv of nextDbVisits) {
+        const dvTutor = (dv.tutorName || '').toLowerCase().trim();
+        const matchesTutor =
+          !dvTutor ||
+          (cleanTutorName &&
+            (dvTutor.includes(cleanTutorName) || cleanTutorName.includes(dvTutor)));
+        const alreadyIn = combined.some(
+          (c) =>
+            c.id === dv.id ||
+            (c.studentName &&
+              dv.studentName &&
+              c.studentName.toLowerCase() === dv.studentName.toLowerCase())
+        );
+        if (matchesTutor && !alreadyIn) {
+          combined.push(dv);
+        }
+      }
+
+      setVisits(combined);
+      setActiveSessionId((prev) =>
+        combined.some((v) => v.id === prev) ? prev : combined[0]?.id || ''
+      );
+    },
+    [tutorName]
+  );
+
+  const loadRelational = useCallback(async () => {
+    try {
+      const [students, assigns] = await Promise.all([
+        fetchManagedStudents(),
+        fetchTutorAssignments(),
+      ]);
+      setManagedStudents(students);
+      setAssignments(assigns);
+      rebuildView(students, assigns, dbVisits);
+    } finally {
+      setIsInitialLoading(false);
+    }
+  }, [rebuildView, dbVisits]);
+
+  useEffect(() => {
+    let mounted = true;
+    let latestManaged: ManagedStudent[] = [];
+    let latestAssignments: TutorAssignmentRecord[] = [];
+    let latestVisits: TutorVisitRecord[] = [];
+
+    const initialLoad = async () => {
+      try {
+        const [students, assigns] = await Promise.all([
+          fetchManagedStudents(),
+          fetchTutorAssignments(),
+        ]);
+        if (!mounted) return;
+        latestManaged = students;
+        latestAssignments = assigns;
+        setManagedStudents(students);
+        setAssignments(assigns);
+        rebuildView(students, assigns, latestVisits);
+      } finally {
+        if (mounted) setIsInitialLoading(false);
+      }
+    };
+
+    void initialLoad();
+
+    const unsubVisits = subscribeTutorVisits(
+      (data) => {
+        if (!mounted || !data) return;
+        latestVisits = data;
+        setDbVisits(data);
+        rebuildView(latestManaged, latestAssignments, data);
+
+        // Coordinated revalidation when a visit references an unseen student
+        const hasUnseen = data.some(
+          (v) => v.studentId && !latestManaged.some((m) => m.id === v.studentId)
+        );
+        if (hasUnseen) {
+          void initialLoad();
+        }
+      },
+      (err) => console.warn('Supabase tutor visit subscription note:', err)
+    );
+
+    return () => {
+      mounted = false;
+      unsubVisits();
+    };
+  }, [tutorName, rebuildView]);
+
+  useVisibilityRevalidation(loadRelational, true);
+
+  const startSession = useCallback(async (visitToStart: TutorVisitRecord) => {
+    await upsertTutorVisit({
+      id: visitToStart.id,
+      status: 'berlangsung',
+      elapsedMinutes: 0,
+    });
+    setVisits((prev) =>
+      prev.map((v) =>
+        v.id === visitToStart.id ? { ...v, status: 'berlangsung', elapsedMinutes: 0 } : v
+      )
+    );
+    setActiveSessionId(visitToStart.id);
+  }, []);
+
+  const saveEvaluation = useCallback(
+    async (payload: {
+      id: string;
+      score: number;
+      focusRating: number;
+      independenceRating: number;
+      notes: string;
+      elapsedMinutes?: number;
+      isSentToParent?: boolean;
+    }) => {
+      await upsertTutorVisit(payload);
+      setVisits((prev) =>
+        prev.map((v) => (v.id === payload.id ? { ...v, ...payload } : v))
+      );
+    },
+    []
+  );
+
+  const checkoutSession = useCallback(
+    async (
+      activeVisit: TutorVisitRecord,
+      evaluation: {
+        score: number;
+        focusRating: number;
+        independenceRating: number;
+        notes: string;
+        elapsedMinutes: number;
+      }
+    ) => {
+      if (isSubmittingVisit) return null;
+      setIsSubmittingVisit(true);
+      try {
+        const idempotencyKey = `visit_complete_${activeVisit.id}_${activeVisit.studentId || 'direct'}`;
+        const result = await completeTutorVisit(activeVisit.id, idempotencyKey, {
+          studentId: activeVisit.studentId,
+          studentName: activeVisit.studentName,
+          level: activeVisit.level,
+          address: activeVisit.address,
+          subject: activeVisit.subject,
+          tutorId: activeVisit.tutorId,
+          tutorName: activeVisit.tutorName || tutorName,
+          parentWa: activeVisit.parentWa,
+          parentName: activeVisit.parentName,
+          score: evaluation.score,
+          focusRating: evaluation.focusRating,
+          independenceRating: evaluation.independenceRating,
+          notes: evaluation.notes,
+          elapsedMinutes: evaluation.elapsedMinutes || 70,
+          time: `${(activeVisit.time || '13:30').split(' ')[0]} - Selesai`,
+        });
+
+        setVisits((prev) =>
+          prev.map((v) =>
+            v.id === activeVisit.id
+              ? {
+                  ...v,
+                  status: 'selesai',
+                  score: evaluation.score,
+                  focusRating: evaluation.focusRating,
+                  independenceRating: evaluation.independenceRating,
+                  notes: evaluation.notes,
+                }
+              : v
+          )
+        );
+        return result;
+      } finally {
+        setIsSubmittingVisit(false);
+      }
+    },
+    [isSubmittingVisit, tutorName]
+  );
+
+  return {
+    assignedStudents,
+    visits,
+    setVisits,
+    activeSessionId,
+    setActiveSessionId,
+    isInitialLoading,
+    isSubmittingVisit,
+    startSession,
+    saveEvaluation,
+    checkoutSession,
+    reload: loadRelational,
+  };
+}

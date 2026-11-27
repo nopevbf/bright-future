@@ -9,6 +9,7 @@ import {
   MaterialType,
   GOOGLE_DRIVE_SHARED_FOLDER_URL,
 } from '../../utils/learningMaterials';
+import { normalizeMaterialStatus } from '../../lib/supabase/mappers';
 
 interface TutorWorksheetsModulesProps {
   tutorName?: string;
@@ -23,9 +24,7 @@ export const TutorWorksheetsModules: React.FC<TutorWorksheetsModulesProps> = ({
   visits,
   onNavigateTab,
 }) => {
-  const [learningMaterials, setLearningMaterials] = useState<LearningMaterial[]>(() =>
-    fetchLearningMaterials()
-  );
+  const [learningMaterials, setLearningMaterials] = useState<LearningMaterial[]>([]);
   const [selectedPill, setSelectedPill] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'modul' | 'lembar_kerja'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -69,7 +68,7 @@ export const TutorWorksheetsModules: React.FC<TutorWorksheetsModulesProps> = ({
   const accessibleMaterials = useMemo(() => {
     return learningMaterials.filter((m) => {
       const isOwner = (m.uploadedBy || '').toLowerCase().includes(cleanTutorName);
-      const isPublished = m.status === 'published';
+      const isPublished = normalizeMaterialStatus(m.status) === 'disetujui';
       return isPublished || isOwner;
     });
   }, [learningMaterials, cleanTutorName]);
@@ -474,9 +473,10 @@ export const TutorWorksheetsModules: React.FC<TutorWorksheetsModulesProps> = ({
             </div>
           ) : (
             filteredMaterials.map((item) => {
-              const isUnderReview = item.status === 'under_review';
-              const isPublished = item.status === 'published';
-              const isRejected = item.status === 'rejected';
+              const norm = normalizeMaterialStatus(item.status);
+              const isUnderReview = norm === 'menunggu_review';
+              const isPublished = norm === 'disetujui';
+              const isRejected = norm === 'ditolak';
 
               return (
                 <article

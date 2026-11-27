@@ -1,28 +1,29 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  subscribeToTutorAssignments,
-  subscribeToManagedStudents,
-  subscribeToTutorVisits,
-  getLocalTutorAssignments,
-  getLocalManagedStudents,
-  FirestoreTutorVisitDoc,
-} from '../firebase';
+  fetchTutorAssignments,
+  fetchManagedStudents,
+  subscribeTutorVisits,
+} from '../lib/supabase';
+import type {
+  ManagedStudent,
+  TutorAssignmentRecord,
+  TutorVisitRecord,
+} from '../types/database';
 import { resolveTutorForStudent, AssignedTutorSummary } from '../utils/tutorPairingResolver';
-import { ManagedStudent } from './admin/studentData';
 import {
   resolveStudentProfile,
   calculateStudentMetrics,
   getStudentQuizPasses,
+  loadStudentQuizPasses,
   recordStudentQuizPass,
   getStudentCustomProfile,
 } from '../utils/studentDataResolver';
 import {
   LearningMaterial,
-  getLocalLearningMaterials,
-  subscribeToLearningMaterials,
+  fetchLearningMaterials,
 } from '../utils/learningMaterials';
+import { useVisibilityRevalidation } from '../hooks/useVisibilityRevalidation';
 
-// Modular Student Tabs
 import { StudentHomeTab } from './student/StudentHomeTab';
 import { StudentVisitsTab } from './student/StudentVisitsTab';
 import { StudentClassesTab } from './student/StudentClassesTab';
@@ -90,25 +91,20 @@ const SAMPLE_QUIZ: QuizQuestion[] = [
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   onLogout,
   onViewLanding,
-  studentName = 'Rayhan Kusuma',
-  studentId = 'BF-2026-09-8812',
+  studentName = '',
+  studentId = '',
 }) => {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<StudentTabType>('beranda');
   const [isTableReady, setIsTableReady] = useState<boolean>(false);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
 
-  // Firestore / Local State Collections
-  const [managedStudents, setManagedStudents] = useState<ManagedStudent[]>(() =>
-    getLocalManagedStudents()
-  );
-  const [tutorAssignments, setTutorAssignments] = useState(() => getLocalTutorAssignments());
-  const [tutorVisits, setTutorVisits] = useState<FirestoreTutorVisitDoc[]>([]);
-  const [learningMaterials, setLearningMaterials] = useState<LearningMaterial[]>(() =>
-    getLocalLearningMaterials()
-  );
+  const [managedStudents, setManagedStudents] = useState<ManagedStudent[]>([]);
+  const [tutorAssignments, setTutorAssignments] = useState<TutorAssignmentRecord[]>([]);
+  const [tutorVisits, setTutorVisits] = useState<TutorVisitRecord[]>([]);
+  const [learningMaterials, setLearningMaterials] = useState<LearningMaterial[]>([]);
+  const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
 
-  // Quiz Modal State
   const [isQuizModalOpen, setIsQuizModalOpen] = useState<boolean>(false);
   const [activeQuizTitle, setActiveQuizTitle] = useState<string>('Kuis Bab: Rotasi & Revolusi Bumi');
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(0);
@@ -116,43 +112,51 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [isAnswerSubmitted, setIsAnswerSubmitted] = useState<boolean>(false);
   const [quizScore, setQuizScore] = useState<number>(0);
   const [quizFinished, setQuizFinished] = useState<boolean>(false);
-
-  // LKPD Modal State
   const [isLkpdModalOpen, setIsLkpdModalOpen] = useState<boolean>(false);
 
-  // Real-time Subscriptions
+  const loadRelationalData = useCallback(async () => {
+    try {
+      const [students, assignments, materials] = await Promise.all([
+        fetchManagedStudents(),
+        fetchTutorAssignments(),
+        fetchLearningMaterials(),
+      ]);
+      setManagedStudents(students);
+      setTutorAssignments(assignments);
+      setLearningMaterials(materials);
+    } finally {
+      setIsInitialLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    const unsubAssignments = subscribeToTutorAssignments((assigns) => {
-      setTutorAssignments(assigns);
-    });
-
-    const unsubManaged = subscribeToManagedStudents((managed) => {
-      setManagedStudents(managed);
-    });
-
-    const unsubVisits = subscribeToTutorVisits((visits) => {
+    void loadRelationalData();
+    const unsubVisits = subscribeTutorVisits((visits) => {
       setTutorVisits(visits);
-    });
-
-    const unsubMaterials = subscribeToLearningMaterials((mats) => {
-      setLearningMaterials(mats);
+      // Coordinated Revalidation: refetch relational students if new visit references an unknown student
+      const hasUnknownStudent = visits.some(
+        (v) => v.studentId && !managedStudents.some((ms) => ms.id === v.studentId)
+      );
+      if (hasUnknownStudent) {
+        void loadRelationalData();
+      }
     });
 
     return () => {
-      if (typeof unsubAssignments === 'function') unsubAssignments();
-      if (typeof unsubManaged === 'function') unsubManaged();
-      if (typeof unsubVisits === 'function') unsubVisits();
-      if (typeof unsubMaterials === 'function') unsubMaterials();
+      unsubVisits();
     };
-  }, []);
+  }, [loadRelationalData]);
 
-  // Resolve Active Student
+  useVisibilityRevalidation(loadRelationalData, true);
+
   const currentStudent = useMemo(() => {
     return resolveStudentProfile(studentId, studentName, managedStudents);
   }, [studentId, studentName, managedStudents]);
 
-  // Resolve Assigned Tutor
+  const resolvedStudentId = currentStudent?.id || studentId || '';
+
   const assignedTutor: AssignedTutorSummary | null = useMemo(() => {
+    if (!currentStudent) return null;
     return resolveTutorForStudent(
       currentStudent.id || currentStudent.studentName,
       managedStudents,
@@ -160,37 +164,39 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     );
   }, [currentStudent, managedStudents, tutorAssignments]);
 
-  const displayTutorName = assignedTutor?.tutorName || currentStudent.tutorName || '';
+  const displayTutorName = assignedTutor?.tutorName || currentStudent?.tutorName || '';
 
-  // Passed Quizzes
   const [passedQuizIds, setPassedQuizIds] = useState<string[]>(() =>
-    getStudentQuizPasses(currentStudent.id)
+    resolvedStudentId ? getStudentQuizPasses(resolvedStudentId) : []
   );
 
-  // Recalculate passed quizzes when student changes
   useEffect(() => {
-    setPassedQuizIds(getStudentQuizPasses(currentStudent.id));
-  }, [currentStudent.id]);
+    if (!resolvedStudentId) {
+      setPassedQuizIds([]);
+      return;
+    }
+    setPassedQuizIds(getStudentQuizPasses(resolvedStudentId));
+    void loadStudentQuizPasses(resolvedStudentId).then((ids) => {
+      setPassedQuizIds(ids);
+    });
+  }, [resolvedStudentId]);
 
-  // Calculate Metrics deterministically:
-  // XP = (completedSessions * 100) + (avgScore * 5) + (passedQuizzesCount * 50)
   const metrics = useMemo(() => {
     return calculateStudentMetrics(currentStudent, tutorVisits, passedQuizIds.length);
   }, [currentStudent, tutorVisits, passedQuizIds.length]);
 
-  // Student Custom Profile (avatar, etc)
   const customProfile = useMemo(() => {
-    return getStudentCustomProfile(currentStudent.id);
-  }, [currentStudent.id]);
+    return getStudentCustomProfile(resolvedStudentId, currentStudent);
+  }, [resolvedStudentId, currentStudent]);
 
   const handleToggleTableReady = () => {
     const nextState = !isTableReady;
     setIsTableReady(nextState);
-    if (nextState) {
-      setFeedbackToast('Meja belajar siap! Ruangan nyaman dan buku sudah tertata ✨');
-    } else {
-      setFeedbackToast('Status meja belajar diperbarui.');
-    }
+    setFeedbackToast(
+      nextState
+        ? 'Meja belajar siap! Ruangan nyaman dan buku sudah tertata ✨'
+        : 'Status meja belajar diperbarui.'
+    );
     setTimeout(() => setFeedbackToast(null), 3000);
   };
 
@@ -207,8 +213,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const handleSubmitAnswer = () => {
     if (selectedOption === null) return;
     setIsAnswerSubmitted(true);
-    const isCorrect = selectedOption === SAMPLE_QUIZ[currentQuestionIndex].correctAnswer;
-    if (isCorrect) {
+    if (selectedOption === SAMPLE_QUIZ[currentQuestionIndex].correctAnswer) {
       setQuizScore((prev) => prev + 1);
     }
   };
@@ -218,39 +223,38 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       setCurrentQuestionIndex((prev) => prev + 1);
       setSelectedOption(null);
       setIsAnswerSubmitted(false);
-    } else {
-      // Quiz finished
-      setQuizFinished(true);
-      const finalScoreCount = quizScore + (selectedOption === SAMPLE_QUIZ[currentQuestionIndex].correctAnswer ? 1 : 0);
-      const scorePercentage = Math.round((finalScoreCount / SAMPLE_QUIZ.length) * 100);
-
-      const quizKey = `quiz-${(activeQuizTitle || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
-      const isNewPass = recordStudentQuizPass(currentStudent.id, quizKey, scorePercentage);
-
-      if (isNewPass) {
-        setPassedQuizIds(getStudentQuizPasses(currentStudent.id));
-        setFeedbackToast(
-          `Hebat! Nilaimu ${scorePercentage} (Tuntas). Selamat, kamu mendapatkan reward +50 XP Prestasi! ⭐`
-        );
-      } else if (scorePercentage >= 70) {
-        setFeedbackToast(
-          `Bagus! Nilaimu ${scorePercentage}. Kuis ini sudah pernah kamu tuntaskan sebelumnya.`
-        );
-      } else {
-        setFeedbackToast(
-          `Nilaimu ${scorePercentage}. Pelajari kembali materi modul dan coba lagi untuk meraih nilai tuntas (≥ 70).`
-        );
-      }
-      setTimeout(() => setFeedbackToast(null), 4500);
+      return;
     }
+
+    setQuizFinished(true);
+    const finalScoreCount =
+      quizScore + (selectedOption === SAMPLE_QUIZ[currentQuestionIndex].correctAnswer ? 1 : 0);
+    const scorePercentage = Math.round((finalScoreCount / SAMPLE_QUIZ.length) * 100);
+    const quizKey = `quiz-${(activeQuizTitle || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+    const isNewPass = recordStudentQuizPass(resolvedStudentId, quizKey, scorePercentage);
+
+    if (isNewPass) {
+      setPassedQuizIds(getStudentQuizPasses(resolvedStudentId));
+      setFeedbackToast(
+        `Hebat! Nilaimu ${scorePercentage} (Tuntas). Selamat, kamu mendapatkan reward +50 XP Prestasi! ⭐`
+      );
+    } else if (scorePercentage >= 70) {
+      setFeedbackToast(
+        `Bagus! Nilaimu ${scorePercentage}. Kuis ini sudah pernah kamu tuntaskan sebelumnya.`
+      );
+    } else {
+      setFeedbackToast(
+        `Nilaimu ${scorePercentage}. Pelajari kembali materi modul dan coba lagi untuk meraih nilai tuntas (≥ 70).`
+      );
+    }
+    setTimeout(() => setFeedbackToast(null), 4500);
   };
 
   const isCurrentQuizPassed = passedQuizIds.includes(
     `quiz-${(activeQuizTitle || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`
   );
 
-  // Student Initials
-  const studentInitials = (currentStudent.studentName || 'BF')
+  const studentInitials = (currentStudent?.studentName || studentName || 'BF')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
@@ -260,7 +264,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   return (
     <div className="bg-[#fcf9f3] font-sans text-[#1c1c18] antialiased min-h-screen selection:bg-[#c8ebce] selection:text-[#284230]">
-      {/* Toast Feedback */}
       {feedbackToast && (
         <div className="fixed top-5 right-5 z-60 bg-[#284230] text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 border border-white/20 animate-fade-in text-xs sm:text-sm font-semibold max-w-md">
           <span className="material-symbols-outlined text-[20px] text-[#c8ebce]">stars</span>
@@ -271,8 +274,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </div>
       )}
 
-      {/* LKPD Modal */}
-      {isLkpdModalOpen && (
+      {isLkpdModalOpen && currentStudent && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="max-w-2xl w-full rounded-3xl bg-white p-6 shadow-2xl border border-[rgba(42,40,35,0.1)] space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[rgba(42,40,35,0.08)]">
@@ -289,7 +291,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 <span className="material-symbols-outlined text-[22px]">close</span>
               </button>
             </div>
-
             <div className="space-y-4 text-xs text-[#2A2823] leading-relaxed">
               <div className="p-4 bg-[#FAF7F1] rounded-2xl border border-[rgba(42,40,35,0.08)] space-y-2">
                 <h4 className="font-bold text-sm text-[#3F5A46]">🎯 Tujuan Pembelajaran:</h4>
@@ -299,7 +300,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   <li>Mencatat zona perbedaan waktu (WIB, WITA, WIT) pada lembar observasi.</li>
                 </ul>
               </div>
-
               <div className="p-4 bg-[#c8ebce]/30 rounded-2xl border border-[#c8ebce] space-y-2">
                 <h4 className="font-bold text-sm text-[#284230]">🔬 Perlengkapan Praktikum (Disiapkan Kak Tutor):</h4>
                 <div className="grid grid-cols-2 gap-2 text-[#284230] font-semibold">
@@ -310,7 +310,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 </div>
               </div>
             </div>
-
             <div className="pt-3 border-t border-[rgba(42,40,35,0.08)] flex justify-end gap-2">
               <button
                 type="button"
@@ -334,7 +333,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </div>
       )}
 
-      {/* Quick Quiz Modal */}
       {isQuizModalOpen && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="max-w-xl w-full rounded-3xl bg-white p-6 shadow-2xl border border-[rgba(42,40,35,0.1)] space-y-5">
@@ -358,23 +356,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 <p className="text-sm font-semibold text-[#1c1c18] leading-relaxed">
                   {SAMPLE_QUIZ[currentQuestionIndex].question}
                 </p>
-
                 <div className="space-y-2">
                   {SAMPLE_QUIZ[currentQuestionIndex].options.map((opt, idx) => {
                     const isSelected = selectedOption === idx;
                     const isCorrect = idx === SAMPLE_QUIZ[currentQuestionIndex].correctAnswer;
-
                     let btnStyle = 'bg-[#FAF7F1] border-[rgba(42,40,35,0.12)] text-[#1c1c18] hover:bg-[#f0eee8]';
                     if (isSelected && !isAnswerSubmitted) {
                       btnStyle = 'bg-[#c8ebce]/50 border-[#284230] text-[#284230] font-bold';
                     } else if (isAnswerSubmitted) {
-                      if (isCorrect) {
-                        btnStyle = 'bg-emerald-100 border-emerald-500 text-emerald-900 font-bold';
-                      } else if (isSelected && !isCorrect) {
-                        btnStyle = 'bg-rose-100 border-rose-400 text-rose-900 font-medium';
-                      }
+                      if (isCorrect) btnStyle = 'bg-emerald-100 border-emerald-500 text-emerald-900 font-bold';
+                      else if (isSelected) btnStyle = 'bg-rose-100 border-rose-400 text-rose-900 font-medium';
                     }
-
                     return (
                       <button
                         key={idx}
@@ -393,14 +385,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     );
                   })}
                 </div>
-
                 {isAnswerSubmitted && (
                   <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-xs text-amber-900 space-y-1">
                     <strong className="block font-bold">💡 Pembahasan:</strong>
                     <p>{SAMPLE_QUIZ[currentQuestionIndex].explanation}</p>
                   </div>
                 )}
-
                 <div className="pt-3 border-t border-[rgba(42,40,35,0.08)] flex justify-end gap-2">
                   {!isAnswerSubmitted ? (
                     <button
@@ -447,13 +437,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </div>
       )}
 
-      {/* Sidebar Navigation */}
       <aside
         className={`fixed top-0 left-0 h-screen bg-[#fcf9f3] border-r border-[rgba(42,40,35,0.10)] z-50 flex flex-col transition-all duration-300 ${
           isSidebarCollapsed ? 'w-20' : 'w-80'
         }`}
       >
-        {/* Brand Header */}
         <div className="h-16 flex items-center justify-between px-4 border-b border-[rgba(42,40,35,0.10)] bg-[#f6f3ed]/60">
           {!isSidebarCollapsed && (
             <div className="flex items-center gap-2.5 min-w-0">
@@ -481,7 +469,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </button>
         </div>
 
-        {/* Student Mini Profile Header */}
         {!isSidebarCollapsed && (
           <div className="p-4 mx-3 my-3 rounded-2xl bg-[#FAF7F1] border border-[rgba(42,40,35,0.08)] shadow-2xs">
             <div className="flex items-center gap-3">
@@ -490,17 +477,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               </div>
               <div className="flex-1 min-w-0">
                 <h2 className="text-xs font-bold text-[#1c1c18] truncate leading-tight">
-                  {currentStudent.studentName}
+                  {currentStudent?.studentName || studentName || 'Siswa Bright Future'}
                 </h2>
                 <p className="text-[10px] text-[#6B675F] truncate mt-0.5">
-                  {currentStudent.grade} • {currentStudent.schoolOrigin}
+                  {currentStudent
+                    ? `${currentStudent.grade} • ${currentStudent.schoolOrigin}`
+                    : 'Memuat profil siswa...'}
                 </p>
               </div>
             </div>
           </div>
         )}
 
-        {/* Nav Links */}
         <nav className="flex-1 px-2.5 flex flex-col gap-1 overflow-y-auto max-h-[calc(100vh-290px)]">
           {[
             { id: 'beranda', label: 'Beranda & Ruang Belajar', icon: 'home' },
@@ -531,7 +519,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           ))}
         </nav>
 
-        {/* Bottom Nav Settings & Logout */}
         <div className="p-2.5 border-t border-[rgba(42,40,35,0.10)] flex flex-col gap-1 bg-[#f0eee8]/40">
           <div className="flex items-center gap-1">
             <button
@@ -541,9 +528,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               } ${activeTab === 'profil-siswa' ? 'bg-[#3F5A46] text-white font-bold' : ''}`}
               title="Profil Siswa"
             >
-              <span className="material-symbols-outlined text-[19px] shrink-0">
-                account_circle
-              </span>
+              <span className="material-symbols-outlined text-[19px] shrink-0">account_circle</span>
               {!isSidebarCollapsed && <span className="ml-3 truncate">Profil Siswa</span>}
             </button>
             <button
@@ -557,13 +542,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         </div>
       </aside>
 
-      {/* Main Content Layout */}
       <div
         className={`flex flex-col min-h-screen transition-all duration-300 ${
           isSidebarCollapsed ? 'pl-20' : 'pl-80'
         }`}
       >
-        {/* Top Navbar */}
         <header
           className={`fixed top-0 right-0 h-16 bg-[#fcf9f3]/85 backdrop-blur-xl z-40 flex items-center justify-between px-6 sm:px-8 shadow-[0_1px_8px_rgba(42,40,35,0.04)] transition-all duration-300 border-b border-[rgba(42,40,35,0.10)] ${
             isSidebarCollapsed ? 'left-20' : 'left-80'
@@ -588,13 +571,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {/* Realtime database status pill */}
             <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping"></span>
-              <span>Data Realtime Aktif</span>
+              <span>Supabase Live</span>
             </span>
 
-            {/* Streak Pill */}
             <div
               className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EFC9AE]/50 text-[#C1683F] text-xs font-bold shadow-2xs"
               title="Streak Belajar Aktif"
@@ -603,7 +584,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <span>{metrics.streakDays} Hari</span>
             </div>
 
-            {/* XP Pill */}
             <div
               className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F1ECE1] text-[#284230] text-xs font-bold shadow-2xs border border-[rgba(42,40,35,0.08)]"
               title="Koin XP Prestasi"
@@ -612,7 +592,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <span>{metrics.xpPoints.toLocaleString('id-ID')} XP</span>
             </div>
 
-            {/* Back to Web */}
             <button
               onClick={onViewLanding}
               className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white text-[#284230] hover:bg-[#FAF7F1] text-xs font-bold border border-[rgba(42,40,35,0.12)] transition-all cursor-pointer"
@@ -622,7 +601,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <span>Web Publik</span>
             </button>
 
-            {/* Avatar Pill */}
             <div
               onClick={() => setActiveTab('profil-siswa')}
               className="w-8 h-8 rounded-full bg-[#284230] text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-[#6F8F76]/30 cursor-pointer"
@@ -633,109 +611,138 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </div>
         </header>
 
-        {/* Dynamic Main Body per Active Tab */}
         <main className="relative pt-20 w-full px-6 sm:px-8 py-6 flex-1 max-w-7xl mx-auto">
-          {activeTab === 'beranda' && (
-            <StudentHomeTab
-              student={currentStudent}
-              tutorName={displayTutorName}
-              visits={tutorVisits}
-              metrics={metrics}
-              isTableReady={isTableReady}
-              onToggleTableReady={handleToggleTableReady}
-              onOpenQuiz={() => handleStartQuiz()}
-              onOpenLkpd={() => setIsLkpdModalOpen(true)}
-              isQuizPassed={isCurrentQuizPassed}
-            />
-          )}
-
-          {activeTab === 'jadwal-visit' && (
-            <StudentVisitsTab
-              student={currentStudent}
-              tutorName={displayTutorName}
-              visits={tutorVisits}
-            />
-          )}
-
-          {activeTab === 'kelas-mata-pelajaran' && (
-            <StudentClassesTab
-              student={currentStudent}
-              metrics={metrics}
-            />
-          )}
-
-          {activeTab === 'materi-lkpd' && (
-            <StudentMaterialsTab
-              student={currentStudent}
-              materials={learningMaterials}
-              onOpenQuizForMaterial={(matTitle) => handleStartQuiz(`Kuis: ${matTitle}`)}
-              passedQuizIds={passedQuizIds}
-            />
-          )}
-
-          {activeTab === 'presensi-70-menit' && (
-            <StudentAttendanceTab
-              student={currentStudent}
-              visits={tutorVisits}
-              metrics={metrics}
-            />
-          )}
-
-          {activeTab === 'nilai-rapor' && (
-            <StudentReportTab
-              student={currentStudent}
-              visits={tutorVisits}
-              metrics={metrics}
-            />
-          )}
-
-          {activeTab === 'profil-siswa' && (
-            <StudentProfileTab
-              student={currentStudent}
-              tutorName={displayTutorName}
-            />
-          )}
-
-          {/* Secondary Placeholder Tabs */}
-          {(activeTab === 'latihan-kuis-tryout' ||
-            activeTab === 'prestasi-badge' ||
-            activeTab === 'video-pembelajaran' ||
-            activeTab === 'pengaturan-akun') && (
-            <div className="p-12 rounded-3xl bg-white border border-[rgba(42,40,35,0.08)] text-center shadow-xs max-w-xl mx-auto my-8">
-              <div className="w-16 h-16 rounded-3xl bg-[#FAF7F1] text-[#284230] mx-auto flex items-center justify-center mb-4">
-                <span className="material-symbols-outlined text-[32px]">
-                  {activeTab === 'latihan-kuis-tryout'
-                    ? 'quiz'
-                    : activeTab === 'prestasi-badge'
-                    ? 'military_tech'
-                    : activeTab === 'video-pembelajaran'
-                    ? 'play_circle'
-                    : 'settings'}
-                </span>
-              </div>
-              <h3 className="text-lg font-bold text-[#1c1c18] capitalize">
-                Fitur {activeTab.replace(/-/g, ' ')}
-              </h3>
-              <p className="text-xs text-[#6B675F] max-w-md mx-auto mt-2 leading-relaxed">
-                Modul ini sedang disiapkan dan diselaraskan dengan kurikulum semester tatap muka. Kamu tetap dapat mengakses kuis harian dan LKPD di tab materi.
-              </p>
-              <div className="mt-6 flex justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('beranda')}
-                  className="px-4 py-2 rounded-xl bg-[#284230] text-white text-xs font-bold hover:bg-[#3F5A46]"
-                >
-                  Kembali ke Beranda
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('materi-lkpd')}
-                  className="px-4 py-2 rounded-xl bg-[#FAF7F1] text-[#284230] text-xs font-bold hover:bg-[#f0eee8] border border-[rgba(42,40,35,0.08)]"
-                >
-                  Buka Materi &amp; LKPD
-                </button>
-              </div>
+          {!currentStudent ? (
+            <div className="p-10 rounded-3xl bg-white border border-[rgba(42,40,35,0.1)] text-center space-y-4 max-w-xl mx-auto my-8">
+              {isInitialLoading ? (
+                <>
+                  <div className="w-10 h-10 rounded-full border-3 border-[#3F5A46]/20 border-t-[#3F5A46] animate-spin mx-auto" />
+                  <h3 className="text-base font-bold text-[#1c1c18]">Memuat Data Siswa...</h3>
+                  <p className="text-xs text-[#6B675F]">
+                    Menghubungkan profil belajar Anda dengan database Supabase.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <span className="material-symbols-outlined text-4xl text-[#C1683F]">person_search</span>
+                  <h3 className="text-base font-bold text-[#1c1c18]">Data Profil Siswa Belum Tersedia</h3>
+                  <p className="text-xs text-[#6B675F]">
+                    Profil akademik Anda belum terhubung atau masih diproses oleh Admin. Silakan muat ulang atau hubungi Admin Bright Future.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void loadRelationalData()}
+                    className="px-4 py-2 rounded-xl bg-[#284230] text-white text-xs font-bold hover:bg-[#3F5A46] cursor-pointer"
+                  >
+                    Muat Ulang
+                  </button>
+                </>
+              )}
             </div>
+          ) : (
+            <>
+              {activeTab === 'beranda' && (
+                <StudentHomeTab
+                  student={currentStudent}
+                  tutorName={displayTutorName}
+                  visits={tutorVisits}
+                  metrics={metrics}
+                  isTableReady={isTableReady}
+                  onToggleTableReady={handleToggleTableReady}
+                  onOpenQuiz={() => handleStartQuiz()}
+                  onOpenLkpd={() => setIsLkpdModalOpen(true)}
+                  isQuizPassed={isCurrentQuizPassed}
+                />
+              )}
+
+              {activeTab === 'jadwal-visit' && (
+                <StudentVisitsTab
+                  student={currentStudent}
+                  tutorName={displayTutorName}
+                  visits={tutorVisits}
+                />
+              )}
+
+              {activeTab === 'kelas-mata-pelajaran' && (
+                <StudentClassesTab
+                  student={currentStudent}
+                  metrics={metrics}
+                />
+              )}
+
+              {activeTab === 'materi-lkpd' && (
+                <StudentMaterialsTab
+                  student={currentStudent}
+                  materials={learningMaterials}
+                  onOpenQuizForMaterial={(matTitle) => handleStartQuiz(`Kuis: ${matTitle}`)}
+                  passedQuizIds={passedQuizIds}
+                />
+              )}
+
+              {activeTab === 'presensi-70-menit' && (
+                <StudentAttendanceTab
+                  student={currentStudent}
+                  visits={tutorVisits}
+                  metrics={metrics}
+                />
+              )}
+
+              {activeTab === 'nilai-rapor' && (
+                <StudentReportTab
+                  student={currentStudent}
+                  visits={tutorVisits}
+                  metrics={metrics}
+                />
+              )}
+
+              {activeTab === 'profil-siswa' && (
+                <StudentProfileTab
+                  student={currentStudent}
+                  tutorName={displayTutorName}
+                />
+              )}
+
+              {(activeTab === 'latihan-kuis-tryout' ||
+                activeTab === 'prestasi-badge' ||
+                activeTab === 'video-pembelajaran' ||
+                activeTab === 'pengaturan-akun') && (
+                <div className="p-12 rounded-3xl bg-white border border-[rgba(42,40,35,0.08)] text-center shadow-xs max-w-xl mx-auto my-8">
+                  <div className="w-16 h-16 rounded-3xl bg-[#FAF7F1] text-[#284230] mx-auto flex items-center justify-center mb-4">
+                    <span className="material-symbols-outlined text-[32px]">
+                      {activeTab === 'latihan-kuis-tryout'
+                        ? 'quiz'
+                        : activeTab === 'prestasi-badge'
+                        ? 'military_tech'
+                        : activeTab === 'video-pembelajaran'
+                        ? 'play_circle'
+                        : 'settings'}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-bold text-[#1c1c18] capitalize">
+                    Fitur {activeTab.replace(/-/g, ' ')}
+                  </h3>
+                  <p className="text-xs text-[#6B675F] max-w-md mx-auto mt-2 leading-relaxed">
+                    Modul ini sedang disiapkan dan diselaraskan dengan kurikulum semester tatap muka. Kamu tetap dapat mengakses kuis harian dan LKPD di tab materi.
+                  </p>
+                  <div className="mt-6 flex justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('beranda')}
+                      className="px-4 py-2 rounded-xl bg-[#284230] text-white text-xs font-bold hover:bg-[#3F5A46]"
+                    >
+                      Kembali ke Beranda
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('materi-lkpd')}
+                      className="px-4 py-2 rounded-xl bg-[#FAF7F1] text-[#284230] text-xs font-bold hover:bg-[#f0eee8] border border-[rgba(42,40,35,0.08)]"
+                    >
+                      Buka Materi &amp; LKPD
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </main>
       </div>

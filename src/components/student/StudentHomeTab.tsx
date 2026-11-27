@@ -1,6 +1,6 @@
 import React from 'react';
 import { ManagedStudent } from '../admin/studentData';
-import { FirestoreTutorVisitDoc } from '../../firebase';
+import type { TutorVisitRecord as FirestoreTutorVisitDoc } from '../../types/database';
 import { StudentMetrics } from '../../utils/studentDataResolver';
 
 interface StudentHomeTabProps {

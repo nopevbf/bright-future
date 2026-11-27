@@ -3,14 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { TutorRegistrationModal } from './TutorRegistrationModal';
 import { COVERAGE_AREAS } from '../data';
-import * as firebaseModule from '../firebase';
+import * as tutorsRepo from '../lib/supabase/tutorsRepo';
 
-// Mock saveTutorRegistrationToFirestore
-vi.mock('../firebase', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../firebase')>();
+vi.mock('../lib/supabase/tutorsRepo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/supabase/tutorsRepo')>();
   return {
     ...actual,
-    saveTutorRegistrationToFirestore: vi.fn().mockResolvedValue('TUTOR-REG-TEST-123'),
+    saveTutorRegistration: vi.fn().mockResolvedValue('TUTOR-REG-TEST-123'),
   };
 });
 
@@ -39,8 +38,10 @@ describe('TutorRegistrationModal Component', () => {
     const submitBtn = screen.getByRole('button', { name: /kirim pendaftaran mitra/i });
     fireEvent.click(submitBtn);
 
-    expect(await screen.findByText(/mohon lengkapi nama lengkap dan nomor whatsapp/i)).toBeInTheDocument();
-    expect(firebaseModule.saveTutorRegistrationToFirestore).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(/mohon lengkapi nama lengkap dan nomor whatsapp/i)
+    ).toBeInTheDocument();
+    expect(tutorsRepo.saveTutorRegistration).not.toHaveBeenCalled();
   });
 
   it('TC-TR-003: successfully saves registration and provides WhatsApp dispatch link', async () => {
@@ -67,8 +68,8 @@ describe('TutorRegistrationModal Component', () => {
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(firebaseModule.saveTutorRegistrationToFirestore).toHaveBeenCalledTimes(1);
-      expect(firebaseModule.saveTutorRegistrationToFirestore).toHaveBeenCalledWith(
+      expect(tutorsRepo.saveTutorRegistration).toHaveBeenCalledTimes(1);
+      expect(tutorsRepo.saveTutorRegistration).toHaveBeenCalledWith(
         expect.objectContaining({
           fullName: 'Kak Budi Pratama, S.Pd.',
           whatsapp: '081234567890',

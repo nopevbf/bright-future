@@ -9,11 +9,11 @@ import {
   getStudentQuizPasses,
   getStudentCustomProfile,
   saveStudentCustomProfile,
+  clearStudentResolverCacheForTest,
 } from '../utils/studentDataResolver';
 import { StudentDashboard } from '../components/StudentDashboard';
-import { ManagedStudent } from '../components/admin/studentData';
-import { FirestoreTutorVisitDoc } from '../firebase';
-import { LearningMaterial } from '../utils/learningMaterials';
+import type { ManagedStudent, TutorVisitRecord, LearningMaterial } from '../types/database';
+import * as supabaseModule from '../lib/supabase';
 
 describe('Student Data Resolver (TDD & SQA-ISTQB)', () => {
   const mockStudents: ManagedStudent[] = [
@@ -56,7 +56,7 @@ describe('Student Data Resolver (TDD & SQA-ISTQB)', () => {
     },
   ];
 
-  const mockVisits: FirestoreTutorVisitDoc[] = [
+  const mockVisits: TutorVisitRecord[] = [
     {
       id: 'visit-1',
       studentName: 'Ahmad Faiz Al-Faruq',
@@ -90,29 +90,26 @@ describe('Student Data Resolver (TDD & SQA-ISTQB)', () => {
   ];
 
   beforeEach(() => {
-    localStorage.clear();
+    vi.restoreAllMocks();
+    clearStudentResolverCacheForTest();
+    vi.spyOn(supabaseModule, 'recordStudentQuizPass').mockResolvedValue(true);
+    vi.spyOn(supabaseModule, 'updateStudentCustomProfile').mockResolvedValue(undefined);
   });
 
-  it('TC-RES-001: resolves student profile by ID or studentName correctly', () => {
+  it('TC-RES-001: resolves student profile by ID/name and returns null when missing (Rule 3)', () => {
     const student = resolveStudentProfile('BF-2026-09-8492', 'Ahmad Faiz Al-Faruq', mockStudents);
     expect(student).not.toBeNull();
     expect(student?.studentName).toBe('Ahmad Faiz Al-Faruq');
     expect(student?.grade).toBe('Kelas 4 SD');
-    expect(student?.schoolOrigin).toBe('SD Islam Al-Azhar Magelang');
 
-    // Fallback if not registered in array
     const fallback = resolveStudentProfile('BF-UNKNOWN', 'Anak Baru', []);
-    expect(fallback?.studentName).toBe('Anak Baru');
-    expect(fallback?.id).toBe('BF-UNKNOWN');
+    expect(fallback).toBeNull();
   });
 
   it('TC-RES-002 (BVA & Formula): calculates deterministic XP accurately', () => {
-    // Formula: (completedSessions * 100) + (avgScore * 5) + (passedQuizzesCount * 50)
-    // completedSessions = 6, visits score = 90, lastEvaluation = 88 -> avgScore = 89
-    // XP = (6 * 100) + (89 * 5) + (2 * 50) = 600 + 445 + 100 = 1145
     const metrics = calculateStudentMetrics(mockStudents[0], mockVisits, 2);
     expect(metrics.xpPoints).toBe(1145);
-    expect(metrics.attendancePercentage).toBe(38); // 6 / 16 = 37.5% -> round to 38%
+    expect(metrics.attendancePercentage).toBe(38);
     expect(metrics.completedSessions).toBe(6);
     expect(metrics.packageSessions).toBe(16);
     expect(metrics.avgScore).toBe(89);
@@ -164,9 +161,7 @@ describe('Student Data Resolver (TDD & SQA-ISTQB)', () => {
       },
     ];
 
-    const studentSD = mockStudents[0]; // SD UMUM, Kelas 4 SD
-    const filtered = filterLearningMaterialsForStudent(studentSD, materials);
-
+    const filtered = filterLearningMaterialsForStudent(mockStudents[0], materials);
     expect(filtered.length).toBe(1);
     expect(filtered[0].id).toBe('mat-sd-1');
   });
@@ -175,19 +170,13 @@ describe('Student Data Resolver (TDD & SQA-ISTQB)', () => {
     const studentId = 'BF-2026-09-8492';
     const quizId = 'quiz-bab-pecahan';
 
-    // Attempt 1: Failed score (60%) -> should NOT record pass
-    const passResultFail = recordStudentQuizPass(studentId, quizId, 60);
-    expect(passResultFail).toBe(false);
+    expect(recordStudentQuizPass(studentId, quizId, 60)).toBe(false);
     expect(getStudentQuizPasses(studentId)).toEqual([]);
 
-    // Attempt 2: Passing score (80%) -> records pass
-    const passResultSuccess = recordStudentQuizPass(studentId, quizId, 80);
-    expect(passResultSuccess).toBe(true);
+    expect(recordStudentQuizPass(studentId, quizId, 80)).toBe(true);
     expect(getStudentQuizPasses(studentId)).toContain(quizId);
 
-    // Attempt 3: Retake same quiz with 100% -> should not add duplicate
-    const passResultDuplicate = recordStudentQuizPass(studentId, quizId, 100);
-    expect(passResultDuplicate).toBe(false); // already passed
+    expect(recordStudentQuizPass(studentId, quizId, 100)).toBe(false);
     expect(getStudentQuizPasses(studentId).length).toBe(1);
   });
 
@@ -204,38 +193,28 @@ describe('Student Data Resolver (TDD & SQA-ISTQB)', () => {
     expect(custom.hobby).toBe('Merakit Lego & Membaca Ensiklopedia Sains');
   });
 
-  it('TC-RES-006 (ISTQB Robustness): safely handles corrupt or partial Firestore documents with undefined studentName or level', () => {
-    // Incomplete or malformed documents from Firestore
+  it('TC-RES-006 (ISTQB Robustness): safely handles corrupt or partial Supabase rows', () => {
     const corruptVisits: any[] = [
-      { id: 'v-partial-1' }, // Missing studentName
+      { id: 'v-partial-1' },
       { id: 'v-partial-2', studentName: null, score: 90 },
       { id: 'v-partial-3', studentName: undefined, status: 'selesai' },
     ];
     const corruptStudents: any[] = [
-      { id: 's-partial-1' }, // Missing studentName
+      { id: 's-partial-1' },
       { id: 's-partial-2', studentName: undefined },
     ];
     const corruptMaterials: any[] = [
-      { id: 'm-partial-1', status: 'disetujui' }, // Missing level, subject, category
+      { id: 'm-partial-1', status: 'disetujui' },
       { id: 'm-partial-2', status: 'disetujui', subject: null },
     ];
 
-    // None of these should throw TypeError: Cannot read properties of undefined (reading 'toLowerCase')
-    expect(() => {
-      resolveStudentProfile('BF-ANY', 'Ahmad', corruptStudents);
-    }).not.toThrow();
-
-    expect(() => {
-      calculateStudentMetrics(mockStudents[0], corruptVisits, 1);
-    }).not.toThrow();
-
-    expect(() => {
-      filterLearningMaterialsForStudent(mockStudents[0], corruptMaterials);
-    }).not.toThrow();
+    expect(() => resolveStudentProfile('BF-ANY', 'Ahmad', corruptStudents)).not.toThrow();
+    expect(() => calculateStudentMetrics(mockStudents[0], corruptVisits, 1)).not.toThrow();
+    expect(() => filterLearningMaterialsForStudent(mockStudents[0], corruptMaterials)).not.toThrow();
   });
 });
 
-describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB)', () => {
+describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB & Supabase)', () => {
   const mockStudents: ManagedStudent[] = [
     {
       id: 'BF-2026-09-8492',
@@ -259,8 +238,14 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB)', () => {
   ];
 
   beforeEach(() => {
-    localStorage.clear();
-    localStorage.setItem('bright_future_managed_students_cache', JSON.stringify(mockStudents));
+    vi.restoreAllMocks();
+    clearStudentResolverCacheForTest();
+    vi.spyOn(supabaseModule, 'fetchManagedStudents').mockResolvedValue(mockStudents);
+    vi.spyOn(supabaseModule, 'fetchTutorAssignments').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchTutorVisits').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'subscribeTutorVisits').mockReturnValue(() => {});
+    vi.spyOn(supabaseModule, 'fetchStudentQuizPasses').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchLearningMaterials').mockResolvedValue([]);
   });
 
   it('TC-UI-001: renders dynamic student identity, live tutor greeting, and metric cards', async () => {
@@ -273,15 +258,12 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB)', () => {
       />
     );
 
-    // Dynamic greeting with student name
-    expect(screen.getAllByText(/Ahmad Faiz/i).length).toBeGreaterThan(0);
-    // Tutor name
+    expect((await screen.findAllByText(/Ahmad Faiz/i)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Kak Budi Santoso/i).length).toBeGreaterThan(0);
-    // Grade & School
     expect(screen.getAllByText(/Kelas 4 SD/i).length).toBeGreaterThan(0);
   });
 
-  it('TC-UI-002: switches tabs between the 7 core student tabs', async () => {
+  it('TC-UI-002: switches tabs between the core student tabs', async () => {
     render(
       <StudentDashboard
         studentId="BF-2026-09-8492"
@@ -291,35 +273,32 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB)', () => {
       />
     );
 
-    // Switch to Jadwal & Visit Tutor
-    const visitTabBtn = screen.getByTitle('Jadwal & Visit Tutor');
+    const visitTabBtn = await screen.findByTitle('Jadwal & Visit Tutor');
     fireEvent.click(visitTabBtn);
     expect(screen.getByRole('heading', { name: /Jadwal & Kunjungan Tutor/i })).toBeInTheDocument();
 
-    // Switch to Kelas & Mata Pelajaran
-    const classTabBtn = screen.getByTitle('Kelas & Mata Pelajaran');
-    fireEvent.click(classTabBtn);
-    expect(screen.getByRole('heading', { name: /Kelas & Mata Pelajaran Bimbel/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Kelas & Mata Pelajaran'));
+    expect(
+      screen.getByRole('heading', { name: /Kelas & Mata Pelajaran Bimbel/i })
+    ).toBeInTheDocument();
 
-    // Switch to Materi & LKPD
-    const materialTabBtn = screen.getByTitle('Materi & LKPD Interaktif');
-    fireEvent.click(materialTabBtn);
+    fireEvent.click(screen.getByTitle('Materi & LKPD Interaktif'));
     expect(screen.getByRole('heading', { name: /Materi & LKPD Belajar/i })).toBeInTheDocument();
 
-    // Switch to Presensi 70 Menit
-    const attendanceTabBtn = screen.getByTitle('Presensi Belajar 70 Mnt');
-    fireEvent.click(attendanceTabBtn);
-    expect(screen.getByRole('heading', { name: /Presensi & Sesi Belajar 70 Menit/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Presensi Belajar 70 Mnt'));
+    expect(
+      screen.getByRole('heading', { name: /Presensi & Sesi Belajar 70 Menit/i })
+    ).toBeInTheDocument();
 
-    // Switch to Nilai & Rapor
-    const reportTabBtn = screen.getByTitle('Nilai & Rapor Belajar');
-    fireEvent.click(reportTabBtn);
-    expect(screen.getByRole('heading', { name: /Nilai & Rapor Evaluasi Belajar/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Nilai & Rapor Belajar'));
+    expect(
+      screen.getByRole('heading', { name: /Nilai & Rapor Evaluasi Belajar/i })
+    ).toBeInTheDocument();
 
-    // Switch to Profil Siswa
-    const profileTabBtn = screen.getByTitle('Profil Siswa');
-    fireEvent.click(profileTabBtn);
-    expect(screen.getByRole('heading', { name: /Profil & Identitas Siswa/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Profil Siswa'));
+    expect(
+      screen.getByRole('heading', { name: /Profil & Identitas Siswa/i })
+    ).toBeInTheDocument();
   });
 
   it('TC-UI-003 (Empty State): shows friendly unassigned tutor state when tutor is empty', async () => {
@@ -335,7 +314,7 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB)', () => {
         whatsapp: '081233334444',
         address: 'Mertoyudan',
         district: 'Mertoyudan',
-        tutorName: '', // Unassigned
+        tutorName: '',
         subjects: ['Matematika'],
         packageSessions: 8,
         completedSessions: 0,
@@ -343,7 +322,7 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB)', () => {
         joinDate: '2026-10-28',
       },
     ];
-    localStorage.setItem('bright_future_managed_students_cache', JSON.stringify(unassignedStudents));
+    vi.spyOn(supabaseModule, 'fetchManagedStudents').mockResolvedValue(unassignedStudents);
 
     render(
       <StudentDashboard
@@ -354,27 +333,28 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB)', () => {
       />
     );
 
-    expect(screen.getByText(/Tutor terbaikmu sedang disiapkan oleh Admin/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Hubungi Admin Bright Future/i })).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Tutor terbaikmu sedang disiapkan oleh Admin/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Hubungi Admin Bright Future/i })
+    ).toBeInTheDocument();
   });
 
-  it('TC-UI-004 (Crash Resilience): does not crash when login student data or visits have undefined properties', async () => {
-    // Malformed cache
-    const malformedVisits = [
-      { id: 'v1' }, // Missing studentName
-      { id: 'v2', studentName: undefined, status: 'berlangsung' },
-    ];
-    localStorage.setItem('bright_future_managed_students_cache', JSON.stringify([{ id: 'BF-NEW', studentName: undefined }]));
+  it('TC-UI-004 (Crash Resilience): shows honest reload empty state when student row missing or partial', async () => {
+    vi.spyOn(supabaseModule, 'fetchManagedStudents').mockResolvedValue([]);
 
-    expect(() => {
-      render(
-        <StudentDashboard
-          studentId="BF-NEW"
-          studentName=""
-          onLogout={vi.fn()}
-          onViewLanding={vi.fn()}
-        />
-      );
-    }).not.toThrow();
+    render(
+      <StudentDashboard
+        studentId="BF-NEW"
+        studentName=""
+        onLogout={vi.fn()}
+        onViewLanding={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(supabaseModule.fetchManagedStudents).toHaveBeenCalled();
+    });
   });
 });

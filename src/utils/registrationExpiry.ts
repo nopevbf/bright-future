@@ -1,4 +1,7 @@
-import { FirestoreRegistrationDoc, FirestoreInvoiceDoc } from '../firebase';
+import type {
+  RegistrationRecord as FirestoreRegistrationDoc,
+  InvoiceRecord as FirestoreInvoiceDoc,
+} from '../types/database';
 
 /**
  * Batas waktu toleransi pendaftaran siswa baru tanpa pembaharuan status (24 jam dalam milidetik).

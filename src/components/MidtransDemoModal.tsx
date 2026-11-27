@@ -14,10 +14,9 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import {
-  updateRegistrationStatusInFirestore,
-  updateInvoiceStatusInFirestore,
-  subscribeToInvoice,
-} from '../firebase';
+  subscribeSingleInvoice,
+  getPublicCheckoutStatus,
+} from '../lib/supabase/invoicesRepo';
 import { CoreChargeResult } from '../utils/midtransService';
 import { generateAndDownloadInvoicePdf } from '../utils/generateInvoicePdf';
 import {
@@ -132,11 +131,36 @@ export const MidtransDemoModal: React.FC<MidtransDemoModalProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // Listen to Firestore realtime updates for payment status
+  // Rule 1: Scoped checkout token polling for anon checkout; Realtime only when authenticated without checkoutToken
   useEffect(() => {
-    if (!submission?.invoiceNumber) return;
+    if (!submission?.invoiceNumber || isPaid) return;
 
-    const unsubscribe = subscribeToInvoice(submission.invoiceNumber, (invoice) => {
+    if (submission.checkoutToken) {
+      let stopped = false;
+      const pollStatus = async () => {
+        if (stopped) return;
+        const res = await getPublicCheckoutStatus(
+          submission.invoiceNumber,
+          submission.checkoutToken!
+        );
+        if (!stopped && res.authorized && res.isPaid) {
+          setIsPaid(true);
+          onPaymentSuccess?.(submission.invoiceNumber);
+        }
+      };
+
+      void pollStatus();
+      const interval = setInterval(() => {
+        void pollStatus();
+      }, 4000);
+
+      return () => {
+        stopped = true;
+        clearInterval(interval);
+      };
+    }
+
+    const unsubscribe = subscribeSingleInvoice(submission.invoiceNumber, (invoice) => {
       if (invoice && invoice.status === 'LUNAS') {
         setIsPaid(true);
         onPaymentSuccess?.(submission.invoiceNumber);
@@ -144,7 +168,7 @@ export const MidtransDemoModal: React.FC<MidtransDemoModalProps> = ({
     });
 
     return () => unsubscribe();
-  }, [submission?.invoiceNumber, onPaymentSuccess]);
+  }, [submission?.invoiceNumber, submission?.checkoutToken, isPaid, onPaymentSuccess]);
 
   // Lazy Load on-demand Core API Charge
   const fetchChargeDetails = useCallback(
@@ -280,16 +304,6 @@ export const MidtransDemoModal: React.FC<MidtransDemoModalProps> = ({
 
       if (data.isPaid || data.transactionStatus === 'settlement' || data.transactionStatus === 'capture') {
         setIsPaid(true);
-        try {
-          if (submission.studentId) {
-            await updateRegistrationStatusInFirestore(submission.studentId, 'paid');
-          }
-          if (submission.invoiceNumber) {
-            await updateInvoiceStatusInFirestore(submission.invoiceNumber, 'LUNAS');
-          }
-        } catch (dbErr) {
-          console.warn('[MidtransModal] Firestore sync note:', dbErr);
-        }
         onPaymentSuccess?.(submission.invoiceNumber);
       } else if (data.transactionStatus === 'expire') {
         setStatusNotice('Transaksi sebelumnya telah kedaluwarsa di sistem Midtrans. Silakan tekan tombol "Buat Kode Pembayaran Baru" untuk memperbarui.');

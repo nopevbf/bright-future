@@ -67,6 +67,7 @@ export interface SubmittedRegistration extends RegistrationFormData {
   totalAmount: number;
   submittedAt: string;
   paymentStatus?: PaymentStatus;
+  checkoutToken?: string;
 }
 
 export interface TutorRegistrationData {
@@ -79,4 +80,4 @@ export interface TutorRegistrationData {
   submittedAt?: string;
 }
 
-export type { ManagedStudent } from './components/admin/studentData';
+export type { ManagedStudent, InvoiceRecord, RegistrationRecord } from './types/database';

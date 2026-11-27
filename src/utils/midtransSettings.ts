@@ -148,43 +148,39 @@ export const DEFAULT_MIDTRANS_SETTINGS: MidtransSettingsConfig = {
   customMethodFees: {},
 };
 
+let inMemoryMidtransSettings: MidtransSettingsConfig = { ...DEFAULT_MIDTRANS_SETTINGS };
+
 /**
- * Mengambil konfigurasi Midtrans aktif dari storage atau default.
+ * Mengambil konfigurasi Midtrans aktif dari state memori tersinkron Supabase.
  */
 export function getMidtransSettings(): MidtransSettingsConfig {
-  if (typeof window === 'undefined') return { ...DEFAULT_MIDTRANS_SETTINGS };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_MIDTRANS_SETTINGS);
-    if (!raw) return { ...DEFAULT_MIDTRANS_SETTINGS };
-    const parsed = JSON.parse(raw);
-    return {
-      feeType: parsed.feeType === 'percentage' ? 'percentage' : 'flat',
-      feeAmount: typeof parsed.feeAmount === 'number' ? Math.max(0, parsed.feeAmount) : DEFAULT_MIDTRANS_SETTINGS.feeAmount,
-      isCustomerFee: parsed.isCustomerFee !== false,
-      enabledMethods: Array.isArray(parsed.enabledMethods) && parsed.enabledMethods.length > 0
-        ? parsed.enabledMethods
-        : [...DEFAULT_MIDTRANS_SETTINGS.enabledMethods],
-      customMethodFees: parsed.customMethodFees && typeof parsed.customMethodFees === 'object'
-        ? parsed.customMethodFees
-        : {},
-      updatedAt: parsed.updatedAt,
-      updatedBy: parsed.updatedBy,
-    };
-  } catch {
-    return { ...DEFAULT_MIDTRANS_SETTINGS };
-  }
+  return {
+    ...inMemoryMidtransSettings,
+    enabledMethods: [...inMemoryMidtransSettings.enabledMethods],
+    customMethodFees: { ...(inMemoryMidtransSettings.customMethodFees || {}) },
+  };
 }
 
 /**
- * Menyimpan konfigurasi Midtrans ke storage dan men-dispatch custom event.
+ * Menyimpan konfigurasi Midtrans ke state memori & men-dispatch custom event.
  */
 export function saveMidtransSettings(settings: MidtransSettingsConfig): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_KEY_MIDTRANS_SETTINGS, JSON.stringify(settings));
-    window.dispatchEvent(new CustomEvent('bf_midtrans_settings_updated', { detail: settings }));
-  } catch (e) {
-    console.warn('[MidtransSettings] Failed to save settings to localStorage:', e);
+  inMemoryMidtransSettings = {
+    feeType: settings.feeType === 'percentage' ? 'percentage' : 'flat',
+    feeAmount: typeof settings.feeAmount === 'number' ? Math.max(0, settings.feeAmount) : DEFAULT_MIDTRANS_SETTINGS.feeAmount,
+    isCustomerFee: settings.isCustomerFee !== false,
+    enabledMethods:
+      Array.isArray(settings.enabledMethods) && settings.enabledMethods.length > 0
+        ? [...settings.enabledMethods]
+        : [...DEFAULT_MIDTRANS_SETTINGS.enabledMethods],
+    customMethodFees: settings.customMethodFees ? { ...settings.customMethodFees } : {},
+    updatedAt: settings.updatedAt,
+    updatedBy: settings.updatedBy,
+  };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('bf_midtrans_settings_updated', { detail: inMemoryMidtransSettings })
+    );
   }
 }
 

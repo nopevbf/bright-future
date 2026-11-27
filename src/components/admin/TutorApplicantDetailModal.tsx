@@ -13,7 +13,7 @@ import {
   XCircle,
   FileText,
 } from 'lucide-react';
-import { FirestoreTutorRegistrationDoc } from '../../firebase';
+import type { TutorRegistrationRecord as FirestoreTutorRegistrationDoc } from '../../types/database';
 import {
   generateTutorInterviewWhatsAppUrl,
   generateTutorAcceptanceWhatsAppUrl,

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { StudentVerificationSubTab } from './StudentVerificationSubTab';
-import { FirestoreRegistrationDoc } from '../../firebase';
+import type { RegistrationRecord as FirestoreRegistrationDoc } from '../../types/database';
 
 describe('StudentVerificationSubTab Enhancement (ISTQB & TDD)', () => {
   const dummyPendingTransfer: FirestoreRegistrationDoc = {
