@@ -535,11 +535,17 @@ export async function runMigration() {
 
     if (!flags.dryRun && supabase) {
       let userId = existingUsersByEmail.get(acc.loginEmail.toLowerCase());
+      const appMeta = {
+        role: acc.role,
+        sub_role: acc.subRole || null,
+        identifier: acc.identifier,
+      };
       if (!userId) {
         const { data: userRes, error: createErr } = await supabase.auth.admin.createUser({
           email: acc.loginEmail,
           password: acc.authPassword,
           email_confirm: true,
+          app_metadata: appMeta,
           user_metadata: {
             role: acc.role,
             sub_role: acc.subRole || null,
@@ -552,6 +558,13 @@ export async function runMigration() {
           existingUsersByEmail.set(acc.loginEmail.toLowerCase(), userId);
         } else if (createErr) {
           console.warn(`[Migrate] Auth create warning (${acc.loginEmail}):`, createErr.message);
+        }
+      } else {
+        const { error: metaErr } = await supabase.auth.admin.updateUserById(userId, {
+          app_metadata: appMeta,
+        });
+        if (metaErr) {
+          console.warn(`[Migrate] Auth app_metadata sync warning (${acc.loginEmail}):`, metaErr.message);
         }
       }
 

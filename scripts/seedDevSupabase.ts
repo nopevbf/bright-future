@@ -72,6 +72,11 @@ async function seedDev() {
       email: loginEmail,
       password: acc.password,
       email_confirm: true,
+      app_metadata: {
+        role: acc.role,
+        sub_role: acc.subRole || null,
+        identifier: acc.identifier,
+      },
       user_metadata: {
         role: acc.role,
         sub_role: acc.subRole || null,

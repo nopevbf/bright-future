@@ -150,11 +150,45 @@ export async function signOutSession(client?: SupabaseClient): Promise<void> {
   await supabase.auth.signOut();
 }
 
+export async function resolveSessionWithProfileFallback(
+  session: Session | null,
+  supabase: SupabaseClient
+): Promise<AuthSession | null> {
+  if (!session?.user) return null;
+  const direct = sessionFromSupabase(session);
+  if (direct) return direct;
+
+  try {
+    const { data: profileRow, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', session.user.id)
+      .maybeSingle();
+
+    if (error || !profileRow) return null;
+    const profile = mapProfileFromDb(profileRow);
+    if (profile.status !== 'active') return null;
+
+    return {
+      userId: session.user.id,
+      role: profile.role,
+      subRole: profile.subRole || undefined,
+      identifier: profile.identifier,
+      name: profile.name,
+      loginEmail: profile.loginEmail,
+      accessToken: session.access_token,
+      expiresAt: session.expires_at ? session.expires_at * 1000 : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function getCurrentAuthSession(client?: SupabaseClient): Promise<AuthSession | null> {
   if (!client && !isSupabaseConfigured()) return null;
   const supabase = client || getSupabaseClient();
   const { data } = await supabase.auth.getSession();
-  return sessionFromSupabase(data.session);
+  return resolveSessionWithProfileFallback(data.session, supabase);
 }
 
 export async function getActiveAuthSession(
@@ -173,7 +207,7 @@ export function onAuthSessionChange(
   if (!client && !isSupabaseConfigured()) return () => {};
   const supabase = client || getSupabaseClient();
   const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-    callback(sessionFromSupabase(nextSession));
+    void resolveSessionWithProfileFallback(nextSession, supabase).then(callback);
   });
   return () => {
     data.subscription.unsubscribe();

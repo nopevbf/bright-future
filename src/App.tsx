@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { EducationalLevel, SubmittedRegistration } from './types';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
@@ -72,6 +72,7 @@ const PortalLoader = () => (
 
 export default function App() {
   const [activeSession, setActiveSession] = useState<AuthSession | null>(null);
+  const activeSessionRef = useRef<AuthSession | null>(null);
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
   const [isTutorLoggedIn, setIsTutorLoggedIn] = useState<boolean>(false);
   const [isSiswaLoggedIn, setIsSiswaLoggedIn] = useState<boolean>(false);
@@ -109,6 +110,7 @@ export default function App() {
   );
 
   const applySessionToState = (session: AuthSession | null) => {
+    activeSessionRef.current = session;
     setActiveSession(session);
     if (!session) {
       setIsAdminLoggedIn(false);
@@ -223,7 +225,7 @@ export default function App() {
 
     const onHashChange = () => {
       void getCurrentAuthSession().then((session) => {
-        enforceHashWithSession(session || activeSession);
+        enforceHashWithSession(session || activeSessionRef.current);
       });
     };
 
@@ -298,6 +300,7 @@ export default function App() {
       userName,
       onComplete: () => {
         void signOutSession();
+        activeSessionRef.current = null;
         setActiveSession(null);
         setIsAdminLoggedIn(false);
         setIsTutorLoggedIn(false);

@@ -190,4 +190,77 @@ describe('Supabase authService (TDD + ISTQB EP & Security)', () => {
     await signOutSession(client);
     expect(client.auth.signOut).toHaveBeenCalled();
   });
+
+  it('recovers active admin session from profiles when app_metadata.role is missing in JWT, and denies revoked profiles', async () => {
+    const activeClient = createMockAuthClient({
+      auth: {
+        getSession: vi.fn(async () => ({
+          data: {
+            session: {
+              access_token: 'tok-no-app-meta',
+              expires_at: Math.floor(Date.now() / 1000) + 3600,
+              user: {
+                id: 'u-admin-migrated',
+                email: 'admin@brightfuture.id',
+                app_metadata: {},
+                user_metadata: { name: 'Super Admin' },
+              },
+            },
+          },
+          error: null,
+        })),
+      },
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn(async () => ({
+              data: {
+                id: 'u-admin-migrated',
+                role: 'admin',
+                sub_role: 'super_admin',
+                identifier: 'admin@brightfuture.id',
+                login_email: 'admin@brightfuture.id',
+                name: 'Super Admin',
+                summary: 'Owner',
+                status: 'active',
+              },
+              error: null,
+            })),
+          })),
+        })),
+      })),
+    });
+
+    const recovered = await getCurrentAuthSession(activeClient);
+    expect(recovered?.role).toBe('admin');
+    expect(recovered?.subRole).toBe('super_admin');
+    expect(recovered?.identifier).toBe('admin@brightfuture.id');
+
+    const revokedClient = createMockAuthClient({
+      auth: {
+        getSession: vi.fn(async () => ({
+          data: {
+            session: {
+              access_token: 'tok-revoked',
+              user: { id: 'u-revoked', email: 'admin2@brightfuture.id', app_metadata: {}, user_metadata: {} },
+            },
+          },
+          error: null,
+        })),
+      },
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn(async () => ({
+              data: { id: 'u-revoked', role: 'admin', identifier: 'admin2@brightfuture.id', login_email: 'admin2@brightfuture.id', name: 'Revoked', summary: '', status: 'revoked' },
+              error: null,
+            })),
+          })),
+        })),
+      })),
+    });
+
+    const denied = await getCurrentAuthSession(revokedClient);
+    expect(denied).toBeNull();
+  });
 });

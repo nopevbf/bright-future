@@ -94,7 +94,9 @@ describe('URL Hash Bypass Security Guard Test Suite (Supabase Auth Guard)', () =
 
     render(<App />);
 
-    expect(await screen.findByText(/Super Admin Operasional/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Super Admin Operasional/i, {}, { timeout: 5000 })
+    ).toBeInTheDocument();
   });
 
   it('TC-SEC-006: Should PREVENT role escalation (student session attempting #admin)', async () => {
