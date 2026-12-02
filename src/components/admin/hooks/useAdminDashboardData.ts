@@ -403,40 +403,54 @@ export function useAdminDashboardData({
   const handleSaveStudent = async (savedStudent: ManagedStudent) => {
     try {
       const hasTutor = Boolean(savedStudent.tutorName && savedStudent.tutorName !== 'Belum Ditugaskan');
-      let studentToSave: ManagedStudent = { ...savedStudent };
+      const existingActiveMatch = hasTutor
+        ? activeTutors.find(
+            (t) =>
+              (savedStudent.tutorId && t.id === savedStudent.tutorId) ||
+              t.name.trim().toLowerCase() === savedStudent.tutorName.trim().toLowerCase()
+          )
+        : undefined;
+
+      let studentToSave: ManagedStudent = {
+        ...savedStudent,
+        tutorId: hasTutor ? existingActiveMatch?.id || savedStudent.tutorId : undefined,
+      };
+
+      await saveManagedStudent(studentToSave);
 
       if (hasTutor) {
-        const resolved = await ensureActiveTutor(savedStudent.tutorName, savedStudent.tutorId);
-        studentToSave = { ...savedStudent, tutorId: resolved.id, tutorName: resolved.name };
+        try {
+          const resolved = await ensureActiveTutor(savedStudent.tutorName, studentToSave.tutorId);
+          studentToSave = { ...studentToSave, tutorId: resolved.id, tutorName: resolved.name };
 
-        const assignmentDoc: TutorAssignmentRecord = {
-          id: studentToSave.id,
-          studentId: studentToSave.id,
-          studentName: studentToSave.studentName,
-          tutorId: resolved.id,
-          tutorName: resolved.name,
-          tutorPhone: resolved.phone || '',
-          district: studentToSave.district || 'Magelang',
-          level: studentToSave.level || 'SD',
-          grade: studentToSave.grade || 'Reguler',
-          address: studentToSave.address || '',
-          parentName: studentToSave.parentName || '',
-          whatsapp: studentToSave.whatsapp || '',
-          subjects: studentToSave.subjects || ['Bimbingan Privat Terpadu'],
-          schedule: [],
-          status: 'aktif',
-          assignedAt: new Date().toISOString(),
-          notes: studentToSave.notes || 'Diperbarui dari Manajemen Siswa.',
-        };
+          const assignmentDoc: TutorAssignmentRecord = {
+            id: studentToSave.id,
+            studentId: studentToSave.id,
+            studentName: studentToSave.studentName,
+            tutorId: resolved.id,
+            tutorName: resolved.name,
+            tutorPhone: resolved.phone || '',
+            district: studentToSave.district || 'Magelang',
+            level: studentToSave.level || 'SD',
+            grade: studentToSave.grade || 'Reguler',
+            address: studentToSave.address || '',
+            parentName: studentToSave.parentName || '',
+            whatsapp: studentToSave.whatsapp || '',
+            subjects: studentToSave.subjects || ['Bimbingan Privat Terpadu'],
+            schedule: [],
+            status: 'aktif',
+            assignedAt: new Date().toISOString(),
+            notes: studentToSave.notes || 'Diperbarui dari Manajemen Siswa.',
+          };
 
-        await saveTutorAssignmentAtomic(assignmentDoc, studentToSave);
-        setTutorAssignments((prev) => {
-          const rest = prev.filter((a) => a.studentId !== assignmentDoc.studentId);
-          return [assignmentDoc, ...rest];
-        });
-      } else {
-        studentToSave = { ...savedStudent, tutorId: undefined };
-        await saveManagedStudent(studentToSave);
+          await saveTutorAssignmentAtomic(assignmentDoc, studentToSave);
+          setTutorAssignments((prev) => {
+            const rest = prev.filter((a) => a.studentId !== assignmentDoc.studentId);
+            return [assignmentDoc, ...rest];
+          });
+        } catch (syncErr) {
+          console.warn('Sinkronisasi penugasan tutor saat simpan siswa:', syncErr);
+        }
       }
 
       setManagedStudents((prev) => {

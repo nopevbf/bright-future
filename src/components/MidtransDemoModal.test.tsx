@@ -10,6 +10,11 @@ vi.mock('../utils/generateInvoicePdf', () => ({
   generateAndDownloadInvoicePdf: vi.fn(),
 }));
 
+vi.mock('../lib/supabase/invoicesRepo', () => ({
+  subscribeSingleInvoice: vi.fn(() => () => {}),
+  getPublicCheckoutStatus: vi.fn(async () => ({ authorized: false, isPaid: false })),
+}));
+
 describe('MidtransDemoModal Component (Direct Core API Checkout)', () => {
   const dummySubmission: SubmittedRegistration = {
     studentId: 'BF-2026-TEST',

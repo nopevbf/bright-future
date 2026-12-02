@@ -174,6 +174,26 @@ const DEFAULT_SCHEDULE_TIMES = [
 ];
 
 /**
+ * Menurunkan timestamp ISO UTC dari string jadwal/jam (WIB +07:00) agar scheduled_at terisi.
+ */
+export function deriveScheduledAtIso(
+  timeStr?: string,
+  referenceDate: Date = new Date()
+): string | undefined {
+  if (!timeStr) return undefined;
+  const timeMatch = timeStr.match(/(\d{1,2})[:.](\d{2})/);
+  if (!timeMatch) return undefined;
+  const hh = timeMatch[1].padStart(2, '0');
+  const mm = timeMatch[2];
+  const dateMatch = timeStr.match(/(\d{4}-\d{2}-\d{2})/);
+  const datePart = dateMatch
+    ? dateMatch[1]
+    : new Date(referenceDate.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+  const parsed = new Date(`${datePart}T${hh}:${mm}:00+07:00`);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+}
+
+/**
  * Builds dynamic tutor visits list purely from assigned students from database.
  * No hardcoded dummy visits inserted.
  */
@@ -239,7 +259,7 @@ export function buildTutorVisitsFromAssignedStudents(
       zone: existing?.zone || stu.district,
       program: existing?.program || 'reguler',
       checkinAt: existing?.checkinAt,
-      scheduledAt: existing?.scheduledAt,
+      scheduledAt: existing?.scheduledAt || deriveScheduledAtIso(existing?.time || scheduleTime),
       graceApplied: existing?.graceApplied,
     };
   });

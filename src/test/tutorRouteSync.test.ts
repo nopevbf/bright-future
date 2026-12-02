@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildTutorVisitsFromAssignedStudents,
+  deriveScheduledAtIso,
   AssignedStudentSummary,
 } from '../utils/tutorPairingResolver';
 import type { TutorVisitRecord as FirestoreTutorVisitDoc } from '../types/database';
@@ -118,5 +119,17 @@ describe('SQA-ISTQB: Tutor Route Dynamic Synchronization & Dummy Data Removal', 
     expect(visits[0].time).toBeDefined();
     expect(visits[1].time).toBeDefined();
     expect(visits[0].time).not.toBe(visits[1].time);
+  });
+
+  it('TC-RT-05: deriveScheduledAtIso dan buildTutorVisitsFromAssignedStudents mengisi scheduledAt WIB dengan benar', () => {
+    expect(deriveScheduledAtIso('13:30 - 14:40 WIB', new Date('2026-12-02T03:00:00Z'))).toBe(
+      '2026-12-02T06:30:00.000Z'
+    );
+    expect(deriveScheduledAtIso('2026-12-15 15:30 WIB')).toBe('2026-12-15T08:30:00.000Z');
+    expect(deriveScheduledAtIso('Fleksibel')).toBeUndefined();
+
+    const visits = buildTutorVisitsFromAssignedStudents(sampleAssignedStudents);
+    expect(visits[0].scheduledAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(visits[1].scheduledAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 });

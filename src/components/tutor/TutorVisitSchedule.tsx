@@ -99,6 +99,7 @@ export const TutorVisitSchedule: React.FC<TutorVisitScheduleProps> = ({
         await updateTutorVisitInFirestore({
           id: targetVisit.id,
           time: `${rescheduleDate} ${rescheduleTime} WIB`,
+          scheduledAt: new Date(`${rescheduleDate}T${rescheduleTime}:00+07:00`).toISOString(),
           notes: `Reschedule: ${rescheduleReason}`,
         });
       }

@@ -252,6 +252,11 @@ export function AdminPayrollTab() {
       {/* 2. Periode bulanan */}
       <div>
         <h3 className="mb-2 font-semibold text-[#284230]">Periode bulanan</h3>
+        {periods.length === 0 ? (
+          <p className="text-sm text-[#6B675F]">
+            Belum ada periode bulanan. Periode otomatis terbentuk saat tutor menyelesaikan sesi kunjungan, lalu tombol Setujui periode, Tandai dibayar, dan Slip PDF akan muncul di sini.
+          </p>
+        ) : (
         <ul className="flex flex-col gap-2">
           {periods.map((p) => (
             <li key={p.id} className="flex items-center justify-between rounded-xl border bg-white p-3 text-sm">
@@ -296,6 +301,7 @@ export function AdminPayrollTab() {
             </li>
           ))}
         </ul>
+        )}
       </div>
 
       {/* 3. Matriks Tarif Honor */}

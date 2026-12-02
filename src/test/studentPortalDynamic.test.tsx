@@ -259,7 +259,7 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB & Supabase)', () =>
     );
 
     expect((await screen.findAllByText(/Ahmad Faiz/i)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Kak Budi Santoso/i).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Kak Budi Santoso/i)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Kelas 4 SD/i).length).toBeGreaterThan(0);
   });
 
@@ -273,6 +273,7 @@ describe('StudentDashboard Dynamic UI Integration (SQA-ISTQB & Supabase)', () =>
       />
     );
 
+    await screen.findAllByText(/Kelas 4 SD/i);
     const visitTabBtn = await screen.findByTitle('Jadwal & Visit Tutor');
     fireEvent.click(visitTabBtn);
     expect(screen.getByRole('heading', { name: /Jadwal & Kunjungan Tutor/i })).toBeInTheDocument();

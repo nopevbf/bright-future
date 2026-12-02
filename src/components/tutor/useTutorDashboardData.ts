@@ -160,6 +160,7 @@ export function useTutorDashboardData(tutorName: string) {
         tutorName: effectiveTutorName,
         zone: visitToStart.zone,
         program: visitToStart.program || 'reguler',
+        scheduledAt: visitToStart.scheduledAt,
       });
 
       setVisits((prev) =>
@@ -250,6 +251,7 @@ export function useTutorDashboardData(tutorName: string) {
           parentName: activeVisit.parentName,
           zone: resolvedZone,
           program: activeVisit.program || 'reguler',
+          scheduledAt: activeVisit.scheduledAt,
           geofencePassed: activeVisit.geofencePassed ?? true,
           score: evaluation.score,
           focusRating: evaluation.focusRating,
