@@ -15,10 +15,14 @@ export function classifyDocumentForCleanup(
   const operationalCollections = [
     'registrations',
     'invoices',
+    'visit_honor_entries',
+    'payroll_periods',
+    'tutor_bank_accounts',
     'tutor_visits',
     'tutor_registrations',
     'tutor_assignments',
     'managed_students',
+    'active_tutors',
   ];
 
   if (operationalCollections.includes(collectionName)) {

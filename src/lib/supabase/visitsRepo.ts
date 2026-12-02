@@ -151,3 +151,20 @@ export async function cancelTutorVisit(
 
   return data as CancelVisitResult;
 }
+
+export async function deleteTutorVisit(
+  visitId: string,
+  client?: SupabaseClient
+): Promise<void> {
+  const supabase = client || getSupabaseClient();
+  const { error } = await supabase.from('tutor_visits').delete().eq('id', visitId);
+
+  if (error) {
+    if (error.code === '23503' || /foreign key/i.test(error.message || '')) {
+      throw new Error(
+        'Kunjungan ini sudah memiliki catatan honor sehingga tidak dapat dihapus demi integritas laporan keuangan.'
+      );
+    }
+    throw new Error(error.message);
+  }
+}

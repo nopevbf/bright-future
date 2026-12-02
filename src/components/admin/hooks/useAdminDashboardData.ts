@@ -19,7 +19,8 @@ import {
   deletePortalAccount,
   deleteRegistration,
   deleteTutorAssignment,
-  deleteTutorRegistration,
+  deleteTutorRegistrationsByIdOrName,
+  deleteTutorVisit,
   fetchActiveTutors,
   fetchAllPortalProfiles,
   fetchInvoices,
@@ -522,31 +523,40 @@ export function useAdminDashboardData({
   };
 
   const handleDeleteTutor = async (tutor: ActiveTutorItem, unassignStudents?: boolean) => {
-    const updatedTutors = activeTutors.filter(
-      (t) =>
-        t.name.toLowerCase() !== tutor.name.toLowerCase() && (t.id ? t.id !== tutor.id : true)
-    );
-    setActiveTutors(updatedTutors);
+    let deleteResult: { mode: 'deleted' | 'archived' };
+    try {
+      deleteResult = await deleteActiveTutor({ id: tutor.id, name: tutor.name });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'kesalahan tidak diketahui';
+      console.warn('Gagal menghapus active tutor dari Supabase:', e);
+      notifyFeedback(`Gagal menghapus tutor ${tutor.name}: ${msg}`);
+      return;
+    }
 
     try {
-      await deleteActiveTutor(tutor.id || tutor.name);
+      await deleteTutorRegistrationsByIdOrName(tutor.id, tutor.name);
     } catch (e) {
-      console.warn('Gagal menghapus active tutor dari Supabase:', e);
+      console.warn('Gagal membersihkan pendaftaran tutor dari Supabase:', e);
     }
 
-    if (tutor.id && (tutor.id.startsWith('TUTOR-') || tutor.id.startsWith('TUTOR-REG-'))) {
-      try {
-        await deleteTutorRegistration(tutor.id);
-        setTutorRegistrations((prev) => prev.filter((r) => r.id !== tutor.id));
-      } catch (e) {
-        console.warn('Gagal menghapus pendaftaran tutor dari Supabase:', e);
-      }
-    }
+    const normTutorName = tutor.name.trim().toLowerCase();
+    setActiveTutors((prev) =>
+      prev.filter(
+        (t) =>
+          t.name.trim().toLowerCase() !== normTutorName && (tutor.id ? t.id !== tutor.id : true)
+      )
+    );
+    setTutorRegistrations((prev) =>
+      prev.filter(
+        (r) =>
+          (tutor.id ? r.id !== tutor.id : true) && r.fullName.trim().toLowerCase() !== normTutorName
+      )
+    );
 
     let unassignedCount = 0;
     if (unassignStudents) {
       const affectedStudents = managedStudents.filter(
-        (s) => (s.tutorName || '').toLowerCase() === tutor.name.toLowerCase()
+        (s) => (s.tutorName || '').trim().toLowerCase() === normTutorName
       );
       unassignedCount = affectedStudents.length;
 
@@ -565,15 +575,24 @@ export function useAdminDashboardData({
 
       setManagedStudents((prev) =>
         prev.map((s) =>
-          (s.tutorName || '').toLowerCase() === tutor.name.toLowerCase()
+          (s.tutorName || '').trim().toLowerCase() === normTutorName
             ? { ...s, tutorName: 'Belum Ditugaskan' }
             : s
         )
       );
 
       setTutorAssignments((prev) =>
-        prev.filter((a) => (a.tutorName || '').toLowerCase() !== tutor.name.toLowerCase())
+        prev.filter((a) => (a.tutorName || '').trim().toLowerCase() !== normTutorName)
       );
+    }
+
+    if (deleteResult.mode === 'archived') {
+      notifyFeedback(
+        `Tutor ${tutor.name} dinonaktifkan (diarsipkan) agar riwayat honor tetap aman${
+          unassignedCount > 0 ? ` & ${unassignedCount} siswa dialihkan ke Belum Ditugaskan` : ''
+        }.`
+      );
+      return;
     }
 
     notifyFeedback(
@@ -581,6 +600,19 @@ export function useAdminDashboardData({
         ? `Tutor ${tutor.name} dihapus & ${unassignedCount} siswa dialihkan ke Belum Ditugaskan.`
         : `Tutor ${tutor.name} berhasil dihapus dari sistem!`
     );
+  };
+
+  const handleDeleteTutorVisit = async (visitId: string) => {
+    try {
+      await deleteTutorVisit(visitId);
+      setTutorVisits((prev) => prev.filter((v) => v.id !== visitId));
+      notifyFeedback(`Jadwal kunjungan #${visitId} berhasil dihapus dari Supabase.`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal menghapus jadwal kunjungan dari Supabase.';
+      console.warn('Gagal menghapus jadwal kunjungan dari Supabase:', err);
+      notifyFeedback(msg);
+    }
   };
 
   const handlePublishInvoice = async (newInv: AdminInvoiceItem) => {
@@ -842,6 +874,7 @@ export function useAdminDashboardData({
     handleDeleteStudent,
     handleAddSessionsConfirm,
     handleDeleteTutor,
+    handleDeleteTutorVisit,
     handlePublishInvoice,
     handleToggleInvoiceStatus,
     handleDeleteInvoice,

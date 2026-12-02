@@ -175,10 +175,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       setPassedQuizIds([]);
       return;
     }
+    let isMounted = true;
     setPassedQuizIds(getStudentQuizPasses(resolvedStudentId));
     void loadStudentQuizPasses(resolvedStudentId).then((ids) => {
-      setPassedQuizIds(ids);
+      if (isMounted) {
+        setPassedQuizIds(ids);
+      }
     });
+    return () => {
+      isMounted = false;
+    };
   }, [resolvedStudentId]);
 
   const metrics = useMemo(() => {

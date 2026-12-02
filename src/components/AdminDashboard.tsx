@@ -97,6 +97,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isStudentMenuExpanded, setIsStudentMenuExpanded] = useState<boolean>(true);
   const [studentSubTab, setStudentSubTab] = useState<'verifikasi' | 'manajemen'>('verifikasi');
   const [tutorSubTab, setTutorSubTab] = useState<'aktif' | 'verifikasi'>('aktif');
+  const [visitFilter, setVisitFilter] = useState<'aktif' | 'riwayat' | 'semua'>('aktif');
   const [midtransSubTab, setMidtransSubTab] = useState<'transaksi' | 'pengaturan'>('transaksi');
 
   const [selectedRegistration, setSelectedRegistration] =
@@ -147,6 +148,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     handleDeleteStudent,
     handleAddSessionsConfirm,
     handleDeleteTutor,
+    handleDeleteTutorVisit,
     handlePublishInvoice,
     handleToggleInvoiceStatus,
     handleDeleteInvoice,
@@ -178,6 +180,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const pendingCount = registrations.filter(
     (r) => !isRegistrationExpired(r) && !isRegVerified(r)
   ).length;
+  const HISTORY_VISIT_STATUSES = new Set([
+    'selesai',
+    'dibatalkan',
+    'dibatalkan_tutor',
+    'dibatalkan_administratif',
+  ]);
+  const activeTutorVisits = tutorVisits.filter((v) => !HISTORY_VISIT_STATUSES.has(v.status));
+  const historyTutorVisits = tutorVisits.filter((v) => HISTORY_VISIT_STATUSES.has(v.status));
+  const filteredTutorVisits =
+    visitFilter === 'aktif'
+      ? activeTutorVisits
+      : visitFilter === 'riwayat'
+      ? historyTutorVisits
+      : tutorVisits;
   const pendingTutorCount = tutorRegistrations.filter(
     (r) => r.status === 'pending_review'
   ).length;
@@ -420,7 +436,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
               {!isSidebarCollapsed && (
                 <span className="px-2 py-0.5 rounded-full bg-[#c8ebce] text-[#284230] text-[11px] font-bold">
-                  {tutorVisits.length}
+                  {activeTutorVisits.length}
                 </span>
               )}
             </button>
@@ -966,22 +982,92 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
 
-              {tutorVisits.length === 0 ? (
-                <div className="p-8 rounded-3xl bg-white border border-dashed border-[#2A2823]/15 text-center text-sm text-[#6B675F]">
-                  Belum ada jadwal kunjungan tutor tercatat di Supabase.
+              <div className="flex flex-wrap items-center gap-2 p-1.5 bg-[#f0eee8] rounded-2xl w-fit">
+                <button
+                  type="button"
+                  onClick={() => setVisitFilter('aktif')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    visitFilter === 'aktif'
+                      ? 'bg-[#284230] text-white shadow-xs'
+                      : 'text-[#424843] hover:text-[#1c1c18] hover:bg-white/60'
+                  }`}
+                >
+                  Aktif ({activeTutorVisits.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisitFilter('riwayat')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    visitFilter === 'riwayat'
+                      ? 'bg-[#284230] text-white shadow-xs'
+                      : 'text-[#424843] hover:text-[#1c1c18] hover:bg-white/60'
+                  }`}
+                >
+                  Riwayat ({historyTutorVisits.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisitFilter('semua')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    visitFilter === 'semua'
+                      ? 'bg-[#284230] text-white shadow-xs'
+                      : 'text-[#424843] hover:text-[#1c1c18] hover:bg-white/60'
+                  }`}
+                >
+                  Semua ({tutorVisits.length})
+                </button>
+              </div>
+
+              {filteredTutorVisits.length === 0 ? (
+                <div className="p-8 rounded-3xl bg-white border border-dashed border-[#2A2823]/15 text-center space-y-3 text-sm text-[#6B675F]">
+                  <p>
+                    {visitFilter === 'aktif'
+                      ? 'Tidak ada jadwal kunjungan aktif saat ini.'
+                      : visitFilter === 'riwayat'
+                      ? 'Belum ada riwayat kunjungan selesai atau dibatalkan.'
+                      : 'Belum ada jadwal kunjungan tutor tercatat di Supabase.'}
+                  </p>
+                  {visitFilter === 'aktif' && historyTutorVisits.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setVisitFilter('riwayat')}
+                      className="px-4 py-2 rounded-xl bg-[#FAF7F1] border border-[#2A2823]/15 text-xs font-bold text-[#284230] hover:bg-[#ebe8e2] cursor-pointer"
+                    >
+                      Lihat {historyTutorVisits.length} Riwayat Sesi Lama
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {tutorVisits.map((item) => (
+                  {filteredTutorVisits.map((item) => (
                     <div
                       key={item.id}
                       className="p-5 rounded-2xl bg-white border border-[#2A2823]/10 shadow-xs space-y-3"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#284230] bg-[#c8ebce] px-2.5 py-0.5 rounded-full">
                           {item.id} • {item.status.toUpperCase()}
                         </span>
-                        <span className="text-xs font-semibold text-[#6B675F]">{item.time}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-[#6B675F]">{item.time}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Hapus jadwal kunjungan ${item.id} (${item.studentName}) dari Supabase?`
+                                )
+                              ) {
+                                void handleDeleteTutorVisit(item.id);
+                              }
+                            }}
+                            title="Hapus Jadwal Kunjungan"
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">delete</span>
+                            <span>Hapus</span>
+                          </button>
+                        </div>
                       </div>
                       <div>
                         <h3 className="text-base font-bold text-[#2A2823]">{item.studentName}</h3>
