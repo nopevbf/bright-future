@@ -7,6 +7,7 @@ export interface TutorGpsAttendanceProps {
   tutorName: string;
   assignedStudents: AssignedStudentSummary[];
   visits: FirestoreTutorVisitDoc[];
+  onStartSession?: (visitId: string) => void;
   onCheckoutSession?: (visitId: string) => void;
   onNavigateTab?: (tabId: string) => void;
 }
@@ -15,6 +16,7 @@ export const TutorGpsAttendance: React.FC<TutorGpsAttendanceProps> = ({
   tutorName,
   assignedStudents,
   visits,
+  onStartSession,
   onCheckoutSession,
   onNavigateTab,
 }) => {
@@ -629,19 +631,46 @@ export const TutorGpsAttendance: React.FC<TutorGpsAttendanceProps> = ({
                   </button>
                 </div>
 
-                {/* Primary Action: Checkout */}
+                {/* Primary Action: Start / Checkout sesuai status */}
                 <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={handleCheckout}
-                    className="w-full py-3.5 px-6 rounded-xl bg-[#3F5A46] hover:bg-[#284230] text-white font-bold text-sm flex items-center justify-center gap-2.5 transition-all shadow-md cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[22px]">where_to_vote</span>
-                    <span>Check-Out Sesi Kunjungan (Selesaikan)</span>
-                  </button>
-                  <p className="text-[11px] text-[#6B675F] text-center mt-2">
-                    Check-out akan memverifikasi ulang geofence dan otomatis mengirimkan rangkuman ke sistem penggajian &amp; orang tua.
-                  </p>
+                  {activeVisit.status === 'berlangsung' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleCheckout}
+                        className="w-full py-3.5 px-6 rounded-xl bg-[#3F5A46] hover:bg-[#284230] text-white font-bold text-sm flex items-center justify-center gap-2.5 transition-all shadow-md cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[22px]">where_to_vote</span>
+                        <span>Check-Out Sesi Kunjungan (Selesaikan)</span>
+                      </button>
+                      <p className="text-[11px] text-[#6B675F] text-center mt-2">
+                        Check-out akan memverifikasi ulang geofence dan otomatis mengirimkan rangkuman ke sistem penggajian &amp; orang tua.
+                      </p>
+                    </>
+                  ) : activeVisit.status === 'selesai' ? (
+                    <div className="w-full py-3 px-4 rounded-xl bg-[#eef6ef] border border-[#c8ebce] text-[#284230] text-xs font-bold text-center">
+                      Sesi kunjungan ini sudah selesai dan di-checkout.
+                    </div>
+                  ) : activeVisit.status === 'berikutnya' || activeVisit.status === 'antre' ? (
+                    onStartSession ? (
+                      <button
+                        type="button"
+                        onClick={() => onStartSession(activeVisit.id)}
+                        className="w-full py-3.5 px-6 rounded-xl bg-[#284230] hover:bg-[#3F5A46] text-white font-bold text-sm flex items-center justify-center gap-2.5 transition-all shadow-md cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[22px]">play_arrow</span>
+                        <span>Mulai Sesi Kunjungan</span>
+                      </button>
+                    ) : (
+                      <div className="w-full py-3 px-4 rounded-xl bg-[#FAF7F1] border border-[rgba(42,40,35,0.12)] text-[#6B675F] text-xs font-semibold text-center">
+                        Sesi belum dimulai. Klik Mulai Sesi di Dashboard terlebih dahulu.
+                      </div>
+                    )
+                  ) : (
+                    <div className="w-full py-3 px-4 rounded-xl bg-[#FAF7F1] border border-[rgba(42,40,35,0.12)] text-[#6B675F] text-xs font-semibold text-center">
+                      Sesi kunjungan ini telah dibatalkan atau tidak aktif.
+                    </div>
+                  )}
                 </div>
               </div>
             </>

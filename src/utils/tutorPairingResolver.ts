@@ -219,7 +219,7 @@ export function buildTutorVisitsFromAssignedStudents(
       studentName: stu.studentName,
       level: existing?.level || stu.grade || stu.level || 'SD',
       time: existing?.time || scheduleTime,
-      status: existing?.status || (idx === 0 ? 'berlangsung' : 'berikutnya'),
+      status: existing?.status || 'berikutnya',
       address:
         existing?.address ||
         stu.address ||

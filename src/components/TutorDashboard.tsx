@@ -160,8 +160,9 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err) {
       console.error('Check-out error:', err);
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
       setSubmissionError(
-        'Gagal menyelesaikan checkout sesi karena koneksi terganggu. Silakan tekan Check-out Sesi lagi.'
+        `Gagal menyelesaikan checkout sesi${detail}. Silakan tekan Check-out Sesi lagi.`
       );
     }
   };
@@ -445,6 +446,10 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
                 assignedStudents={assignedStudents}
                 visits={visits}
                 onNavigateTab={(tab) => setActiveTab(tab as TabType)}
+                onStartSession={(id) => {
+                  const target = visits.find((v) => v.id === id);
+                  if (target) void handleStartSession(target);
+                }}
                 onCheckoutSession={(id) => {
                   const target = visits.find((v) => v.id === id);
                   if (target) void handleCheckoutSession(target);

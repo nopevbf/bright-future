@@ -169,4 +169,20 @@ describe('TutorGpsAttendance Component (SQA-ISTQB & TDD)', { timeout: 15000 }, (
 
     expect(screen.getByText(/Belum Ada Sesi Kunjungan Aktif/i)).toBeDefined();
   });
+
+  it('TC-TGA-007: hides Check-Out button when no visit is in berlangsung status', () => {
+    const nonLiveVisits: FirestoreTutorVisitDoc[] = [
+      { ...mockVisits[0], status: 'selesai' },
+      { ...mockVisits[2], status: 'berikutnya' },
+    ];
+    render(
+      <TutorGpsAttendance
+        tutorName="Kak Anindya, S.Pd."
+        assignedStudents={mockAssignedStudents}
+        visits={nonLiveVisits}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /Check-Out Sesi Kunjungan/i })).toBeNull();
+  });
 });

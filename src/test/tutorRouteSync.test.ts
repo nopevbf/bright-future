@@ -44,10 +44,12 @@ describe('SQA-ISTQB: Tutor Route Dynamic Synchronization & Dummy Data Removal', 
     expect(visits[0].address).toBe('Jl. Mayor Unus No. 15, Mertoyudan');
     expect(visits[0].subject).toBe('IPAS: Tata Surya & Gravitasi');
     expect(visits[0].time).toContain('13:30');
+    expect(visits[0].status).toBe('berikutnya');
 
     expect(visits[1].studentName).toBe('Kayla Kusuma');
     expect(visits[1].subject).toBe('Calistung Fonik & Membaca');
     expect(visits[1].time).toContain('15:30');
+    expect(visits[1].status).toBe('berikutnya');
   });
 
   // TC-RT-02: Pembersihan total data dummy saat tutor memiliki 0 siswa binaan
