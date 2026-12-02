@@ -356,23 +356,104 @@ export function useAdminDashboardData({
     }
   };
 
-  const handleSaveStudent = async (savedStudent: ManagedStudent) => {
-    setManagedStudents((prev) => {
-      const idx = prev.findIndex((s) => s.id === savedStudent.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = savedStudent;
-        return updated;
-      }
-      return [savedStudent, ...prev];
-    });
+  const ensureActiveTutor = async (
+    tutorName: string,
+    tutorId?: string,
+    tutorPhone?: string
+  ): Promise<{ id: string; name: string; phone?: string }> => {
+    const cleanName = tutorName.trim();
+    const normName = cleanName.toLowerCase();
+    const existingActive = activeTutors.find(
+      (t) => (tutorId && t.id === tutorId) || t.name.trim().toLowerCase() === normName
+    );
+    if (existingActive) {
+      return {
+        id: existingActive.id,
+        name: existingActive.name,
+        phone: existingActive.phone || tutorPhone,
+      };
+    }
 
+    const regMatch = tutorRegistrations.find((r) => r.fullName.trim().toLowerCase() === normName);
+    const accMatch = portalAccounts.find(
+      (a) => a.role === 'tutor' && a.name.trim().toLowerCase() === normName
+    );
+    const slug = normName.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const newId = tutorId || accMatch?.tutorId || regMatch?.id || slug || `tutor-${Date.now()}`;
+
+    const newActive: ActiveTutorRecord = {
+      id: newId,
+      profileId: accMatch?.id,
+      name: cleanName,
+      univ: regMatch?.education || 'Mitra Pengajar Bright Future',
+      spec: regMatch?.subjects || accMatch?.summary || 'Bimbingan Privat',
+      load: '1 Siswa Aktif',
+      status: 'Tersedia',
+      rating: 5.0,
+      district: regMatch?.district || 'Magelang',
+      phone: tutorPhone || regMatch?.whatsapp || accMatch?.whatsapp,
+      isNewAccepted: Boolean(regMatch),
+    };
+
+    await saveActiveTutors([newActive]);
+    setActiveTutors((prev) => (prev.some((t) => t.id === newId) ? prev : [...prev, newActive]));
+    return { id: newId, name: cleanName, phone: newActive.phone };
+  };
+
+  const handleSaveStudent = async (savedStudent: ManagedStudent) => {
     try {
-      await saveManagedStudent(savedStudent);
-      notifyFeedback(`Data siswa ${savedStudent.studentName} berhasil disimpan ke Supabase!`);
+      const hasTutor = Boolean(savedStudent.tutorName && savedStudent.tutorName !== 'Belum Ditugaskan');
+      let studentToSave: ManagedStudent = { ...savedStudent };
+
+      if (hasTutor) {
+        const resolved = await ensureActiveTutor(savedStudent.tutorName, savedStudent.tutorId);
+        studentToSave = { ...savedStudent, tutorId: resolved.id, tutorName: resolved.name };
+
+        const assignmentDoc: TutorAssignmentRecord = {
+          id: studentToSave.id,
+          studentId: studentToSave.id,
+          studentName: studentToSave.studentName,
+          tutorId: resolved.id,
+          tutorName: resolved.name,
+          tutorPhone: resolved.phone || '',
+          district: studentToSave.district || 'Magelang',
+          level: studentToSave.level || 'SD',
+          grade: studentToSave.grade || 'Reguler',
+          address: studentToSave.address || '',
+          parentName: studentToSave.parentName || '',
+          whatsapp: studentToSave.whatsapp || '',
+          subjects: studentToSave.subjects || ['Bimbingan Privat Terpadu'],
+          schedule: [],
+          status: 'aktif',
+          assignedAt: new Date().toISOString(),
+          notes: studentToSave.notes || 'Diperbarui dari Manajemen Siswa.',
+        };
+
+        await saveTutorAssignmentAtomic(assignmentDoc, studentToSave);
+        setTutorAssignments((prev) => {
+          const rest = prev.filter((a) => a.studentId !== assignmentDoc.studentId);
+          return [assignmentDoc, ...rest];
+        });
+      } else {
+        studentToSave = { ...savedStudent, tutorId: undefined };
+        await saveManagedStudent(studentToSave);
+      }
+
+      setManagedStudents((prev) => {
+        const idx = prev.findIndex((s) => s.id === studentToSave.id);
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = studentToSave;
+          return updated;
+        }
+        return [studentToSave, ...prev];
+      });
+
+      notifyFeedback(`Data siswa ${studentToSave.studentName} berhasil disimpan ke Supabase!`);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'kesalahan tidak diketahui';
       console.warn('Gagal menyimpan perubahan siswa ke Supabase:', err);
-      notifyFeedback('Gagal menyimpan perubahan siswa ke Supabase.');
+      notifyFeedback(`Gagal menyimpan perubahan siswa ke Supabase: ${msg}`);
     }
   };
 
@@ -534,82 +615,104 @@ export function useAdminDashboardData({
     tutorId?: string,
     tutorPhone?: string
   ) => {
-    const existingStudent = managedStudents.find((s) => s.id === studentId);
-    let studentForAssignment: ManagedStudent | undefined = existingStudent
-      ? { ...existingStudent, tutorName, tutorId }
-      : undefined;
+    try {
+      const resolvedTutor = await ensureActiveTutor(tutorName, tutorId, tutorPhone);
+      const effectiveTutorId = resolvedTutor.id;
+      const effectiveTutorName = resolvedTutor.name;
+      const effectiveTutorPhone = tutorPhone || resolvedTutor.phone || '';
 
-    setManagedStudents((prev) =>
-      prev.map((s) => (s.id === studentId ? { ...s, tutorName, tutorId } : s))
-    );
+      const existingStudent = managedStudents.find((s) => s.id === studentId);
+      const reg = registrations.find((r) => r.studentId === studentId);
 
-    const reg = registrations.find((r) => r.studentId === studentId);
-    if (reg) {
-      const detectedDistrict = detectDistrictFromAddress(reg.homeAddress);
-      const safeLevel = (reg.level || 'SD').toUpperCase();
-      const newManaged: ManagedStudent = {
-        id: reg.studentId,
-        studentName: reg.studentName || 'Calon Siswa',
-        level: safeLevel,
-        grade: safeLevel.toLowerCase() === 'sd' ? 'Kelas 4 SD' : 'Reguler',
-        schoolOrigin: 'Siswa Terdaftar Web',
-        parentName: reg.parentName || 'Wali Murid',
-        parentRelation: 'Ibu',
-        whatsapp: reg.whatsapp || '',
-        address: reg.homeAddress || 'Kabupaten Magelang',
-        district: detectedDistrict,
-        tutorId,
-        tutorName,
-        subjects: ['Bimbingan Privat Terpadu'],
-        packageSessions: reg.totalSessions || 8,
-        completedSessions: 0,
+      let studentForAssignment: ManagedStudent | undefined = existingStudent
+        ? { ...existingStudent, tutorName: effectiveTutorName, tutorId: effectiveTutorId }
+        : undefined;
+
+      if (!studentForAssignment && reg) {
+        const detectedDistrict = detectDistrictFromAddress(reg.homeAddress);
+        const safeLevel = (reg.level || 'SD').toUpperCase();
+        studentForAssignment = {
+          id: reg.studentId,
+          studentName: reg.studentName || 'Calon Siswa',
+          level: safeLevel,
+          grade: safeLevel.toLowerCase() === 'sd' ? 'Kelas 4 SD' : 'Reguler',
+          schoolOrigin: 'Siswa Terdaftar Web',
+          parentName: reg.parentName || 'Wali Murid',
+          parentRelation: 'Ibu',
+          whatsapp: reg.whatsapp || '',
+          address: reg.homeAddress || 'Kabupaten Magelang',
+          district: detectedDistrict,
+          tutorId: effectiveTutorId,
+          tutorName: effectiveTutorName,
+          subjects: ['Bimbingan Privat Terpadu'],
+          packageSessions: reg.totalSessions || 8,
+          completedSessions: 0,
+          status: 'aktif',
+          joinDate: new Date().toISOString().split('T')[0],
+          notes: 'Dipasangkan via Smart Dispatch Magelang & tersimpan di Supabase.',
+        };
+      }
+
+      const assignmentDoc: TutorAssignmentRecord = {
+        id: studentId,
+        studentId,
+        studentName: studentForAssignment?.studentName || reg?.studentName || 'Siswa',
+        tutorId: effectiveTutorId,
+        tutorName: effectiveTutorName,
+        tutorPhone: effectiveTutorPhone,
+        district: studentForAssignment?.district || 'Magelang',
+        level: studentForAssignment?.level || reg?.level || 'SD',
+        grade: studentForAssignment?.grade || 'Reguler',
+        address: studentForAssignment?.address || reg?.homeAddress || '',
+        parentName: studentForAssignment?.parentName || reg?.parentName || '',
+        whatsapp: studentForAssignment?.whatsapp || reg?.whatsapp || '',
+        subjects: studentForAssignment?.subjects || ['Bimbingan Privat Terpadu'],
+        schedule: reg?.selectedSchedule || [],
         status: 'aktif',
-        joinDate: new Date().toISOString().split('T')[0],
-        notes: 'Dipasangkan via Smart Dispatch Magelang & tersimpan di Supabase.',
+        assignedAt: new Date().toISOString(),
+        notes: 'Dipasangkan via Smart Dispatch Magelang.',
       };
-      studentForAssignment = newManaged;
 
-      setManagedStudents((prev) => {
-        const exists = prev.some((s) => s.id === reg.studentId);
-        if (!exists) return [newManaged, ...prev];
-        return prev.map((s) => (s.id === studentId ? { ...s, tutorName, tutorId } : s));
+      await saveTutorAssignmentAtomic(assignmentDoc, studentForAssignment);
+
+      if (studentForAssignment) {
+        setManagedStudents((prev) => {
+          const exists = prev.some((s) => s.id === studentForAssignment!.id);
+          if (!exists) return [studentForAssignment!, ...prev];
+          return prev.map((s) =>
+            s.id === studentId ? { ...s, tutorName: effectiveTutorName, tutorId: effectiveTutorId } : s
+          );
+        });
+      }
+
+      if (reg) {
+        setRegistrations((prev) =>
+          prev.map((r) =>
+            r.studentId === studentId
+              ? {
+                  ...r,
+                  assignedTutorId: effectiveTutorId,
+                  assignedTutor: effectiveTutorName,
+                  assignedAt: assignmentDoc.assignedAt,
+                }
+              : r
+          )
+        );
+      }
+
+      setTutorAssignments((prev) => {
+        const rest = prev.filter((a) => a.studentId !== studentId);
+        return [assignmentDoc, ...rest];
       });
 
-      setRegistrations((prev) =>
-        prev.map((r) =>
-          r.studentId === studentId
-            ? { ...r, assignedTutorId: tutorId, assignedTutor: tutorName, assignedAt: new Date().toISOString() }
-            : r
-        )
+      notifyFeedback(
+        `Tutor ${effectiveTutorName} berhasil dipasangkan secara atomik (siswa #${studentId})!`
       );
-    }
-
-    const assignmentDoc: TutorAssignmentRecord = {
-      id: studentId,
-      studentId,
-      studentName: studentForAssignment?.studentName || reg?.studentName || 'Siswa',
-      tutorId,
-      tutorName,
-      tutorPhone: tutorPhone || '',
-      district: studentForAssignment?.district || 'Magelang',
-      level: studentForAssignment?.level || reg?.level || 'SD',
-      grade: studentForAssignment?.grade || 'Reguler',
-      address: studentForAssignment?.address || reg?.homeAddress || '',
-      parentName: studentForAssignment?.parentName || reg?.parentName || '',
-      whatsapp: studentForAssignment?.whatsapp || reg?.whatsapp || '',
-      subjects: studentForAssignment?.subjects || ['Bimbingan Privat Terpadu'],
-      schedule: reg?.selectedSchedule || [],
-      status: 'aktif',
-      assignedAt: new Date().toISOString(),
-      notes: 'Dipasangkan via Smart Dispatch Magelang.',
-    };
-
-    try {
-      await saveTutorAssignmentAtomic(assignmentDoc, studentForAssignment);
-      notifyFeedback(`Tutor ${tutorName} berhasil dipasangkan secara atomik (siswa #${studentId})!`);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'kesalahan tidak diketahui';
       console.error('Gagal menyimpan penugasan tutor atomik:', err);
-      notifyFeedback('Gagal menyimpan penugasan tutor ke Supabase.');
+      notifyFeedback(`Gagal menyimpan penugasan tutor ke Supabase: ${msg}`);
+      throw err;
     }
   };
 

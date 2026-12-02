@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { completeTutorVisit, cancelTutorVisit } from './visitsRepo';
+import { saveTutorAssignmentAtomic } from './tutorsRepo';
 import {
   fetchHonorSettings,
   upsertHonorRate,
@@ -222,5 +223,56 @@ describe('payrollAutoEntry repo integration', () => {
       expect.objectContaining({ cutover_at: null }),
       { onConflict: 'id' }
     );
+  });
+
+  it('saveTutorAssignmentAtomic mengirim parameter lengkap dan melempar error asli bila RPC gagal', async () => {
+    const okClient = mockClient(async () => ({ data: null, error: null }));
+    await saveTutorAssignmentAtomic(
+      {
+        id: 'BF-01',
+        studentId: 'BF-01',
+        studentName: 'Kevin',
+        tutorId: 'tutor-1',
+        tutorName: 'Kak Anindya',
+        district: 'Secang',
+        level: 'SD',
+        status: 'aktif',
+        assignedAt: '2026-12-02T00:00:00Z',
+      },
+      undefined,
+      okClient
+    );
+    expect(okClient.rpc).toHaveBeenCalledWith(
+      'assign_tutor_atomic',
+      expect.objectContaining({
+        assignment: expect.objectContaining({
+          studentId: 'BF-01',
+          tutorId: 'tutor-1',
+          tutorName: 'Kak Anindya',
+        }),
+        managed_student: null,
+      })
+    );
+
+    const errClient = mockClient(async () => ({
+      data: null,
+      error: { message: 'violates foreign key constraint "tutor_assignments_tutor_id_fkey"' },
+    }));
+    await expect(
+      saveTutorAssignmentAtomic(
+        {
+          id: 'BF-01',
+          studentId: 'BF-01',
+          studentName: 'Kevin',
+          tutorName: 'Kak Anindya',
+          district: 'Secang',
+          level: 'SD',
+          status: 'aktif',
+          assignedAt: '2026-12-02T00:00:00Z',
+        },
+        undefined,
+        errClient
+      )
+    ).rejects.toThrow(/tutor_assignments_tutor_id_fkey/i);
   });
 });

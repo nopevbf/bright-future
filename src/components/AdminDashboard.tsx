@@ -187,6 +187,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const totalActiveTutorsCount = activeTutors.length + uniqueAcceptedApplicants.length;
 
+  const accountTutors = portalAccounts.filter(
+    (p) =>
+      p.role === 'tutor' &&
+      p.status === 'active' &&
+      !activeTutors.some((t) => t.name.toLowerCase() === p.name.toLowerCase()) &&
+      !uniqueAcceptedApplicants.some((app) => app.fullName.toLowerCase() === p.name.toLowerCase())
+  );
+
   const candidateDispatchTutors: DispatchableTutor[] = [
     ...activeTutors.map((t) => ({
       id: t.id,
@@ -207,6 +215,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       status: 'Tersedia',
       rating: 5.0,
       phone: app.whatsapp,
+    })),
+    ...accountTutors.map((p) => ({
+      id: p.tutorId || (p.id ? `tutor-${p.id.slice(0, 12)}` : `tutor-${p.identifier}`),
+      name: p.name,
+      district: 'Magelang',
+      spec: p.summary || 'Bimbingan Privat',
+      univ: 'Mitra Pengajar Bright Future',
+      status: 'Tersedia',
+      rating: 5.0,
+      phone: p.whatsapp,
     })),
   ];
 

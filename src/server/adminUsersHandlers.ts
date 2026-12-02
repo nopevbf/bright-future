@@ -84,6 +84,9 @@ export async function handleAdminCreateUser(
     };
   }
 
+  const resolvedTutorId =
+    role === 'tutor' ? payload.tutorId || `tutor-${createdAuth.user.id.slice(0, 12)}` : null;
+
   const profileRow = {
     id: createdAuth.user.id,
     role,
@@ -95,7 +98,7 @@ export async function handleAdminCreateUser(
     whatsapp_normalized: whatsappNorm || null,
     summary: payload.summary || `${role.toUpperCase()} Bright Future`,
     student_id: payload.studentId || (role === 'siswa' ? identifier : null),
-    tutor_id: payload.tutorId || null,
+    tutor_id: resolvedTutorId,
     is_verified: true,
     status: 'active',
     updated_at: new Date().toISOString(),
@@ -104,6 +107,26 @@ export async function handleAdminCreateUser(
   const { error: profErr } = await supabase.from('profiles').upsert(profileRow, { onConflict: 'id' });
   if (profErr) {
     return { status: 500, body: { status: 'error', message: profErr.message } };
+  }
+
+  if (role === 'tutor' && resolvedTutorId) {
+    await supabase.from('active_tutors').upsert(
+      {
+        id: resolvedTutorId,
+        profile_id: createdAuth.user.id,
+        name,
+        univ: 'Mitra Pengajar Bright Future',
+        spec: payload.summary || 'Bimbingan Privat',
+        load_label: '0 Siswa Aktif',
+        status: 'Tersedia',
+        rating: 5.0,
+        district: 'Magelang',
+        phone: waSource || null,
+        email: loginEmail,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
   }
 
   return {

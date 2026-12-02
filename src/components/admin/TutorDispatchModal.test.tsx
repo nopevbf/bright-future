@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { TutorDispatchModal } from './TutorDispatchModal';
 import { DispatchableStudent, DispatchableTutor } from '../../utils/tutorDispatch';
@@ -99,5 +99,46 @@ describe('TutorDispatchModal Component (Crash Prevention & SQA-ISTQB)', () => {
 
     expect(screen.getByText('Pasangkan Tutor Terdekat & Terkompeten')).toBeInTheDocument();
     expect(screen.getByText('Siswa Uji Coba')).toBeInTheDocument();
+  });
+
+  it('menampilkan banner Berhasil hanya setelah onAssignTutor resolve sukses', async () => {
+    const handleAssign = vi.fn().mockResolvedValue(undefined);
+    render(
+      <TutorDispatchModal
+        isOpen={true}
+        onClose={vi.fn()}
+        student={sampleStudent}
+        tutors={dummyTutors}
+        onAssignTutor={handleAssign}
+      />
+    );
+
+    const assignButtons = screen.getAllByRole('button', { name: /Pasangkan Tutor Ini/i });
+    fireEvent.click(assignButtons[0]);
+
+    await waitFor(() => expect(handleAssign).toHaveBeenCalledWith('BF-2026-09-8492', expect.any(String)));
+    expect(await screen.findByText(/Berhasil Memasangkan Kevin Pratama/i)).toBeInTheDocument();
+  });
+
+  it('menampilkan pesan error asli dan menyembunyikan banner Berhasil saat onAssignTutor gagal', async () => {
+    const handleAssign = vi
+      .fn()
+      .mockRejectedValue(new Error('violates foreign key constraint "tutor_assignments_tutor_id_fkey"'));
+    render(
+      <TutorDispatchModal
+        isOpen={true}
+        onClose={vi.fn()}
+        student={sampleStudent}
+        tutors={dummyTutors}
+        onAssignTutor={handleAssign}
+      />
+    );
+
+    const assignButtons = screen.getAllByRole('button', { name: /Pasangkan Tutor Ini/i });
+    fireEvent.click(assignButtons[0]);
+
+    const alertBox = await screen.findByRole('alert');
+    expect(alertBox).toHaveTextContent(/tutor_assignments_tutor_id_fkey/i);
+    expect(screen.queryByText(/Berhasil Memasangkan/i)).toBeNull();
   });
 });

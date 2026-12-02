@@ -13,7 +13,7 @@ interface TutorDispatchModalProps {
   onClose: () => void;
   student: DispatchableStudent | null;
   tutors: DispatchableTutor[];
-  onAssignTutor: (studentId: string, tutorName: string) => void;
+  onAssignTutor: (studentId: string, tutorName: string) => void | Promise<void>;
 }
 
 export const TutorDispatchModal: React.FC<TutorDispatchModalProps> = ({
@@ -25,12 +25,16 @@ export const TutorDispatchModal: React.FC<TutorDispatchModalProps> = ({
 }) => {
   const [selectedEvaluation, setSelectedEvaluation] = useState<TutorMatchEvaluation | null>(null);
   const [isSuccessAssigned, setIsSuccessAssigned] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [customSchedule, setCustomSchedule] = useState<string>('Sesuai jadwal reguler');
 
   React.useEffect(() => {
     if (isOpen) {
       setSelectedEvaluation(null);
       setIsSuccessAssigned(false);
+      setIsSubmitting(false);
+      setAssignError(null);
     }
   }, [isOpen, student?.id]);
 
@@ -41,11 +45,22 @@ export const TutorDispatchModal: React.FC<TutorDispatchModalProps> = ({
   const rankedEvaluations = rankTutorsForStudent(student, safeTutors);
   const activeEval = selectedEvaluation || (rankedEvaluations.length > 0 ? rankedEvaluations[0] : null);
 
-  const handleConfirmAssignment = (evalItem: TutorMatchEvaluation) => {
-    if (!evalItem || !evalItem.tutor) return;
-    onAssignTutor(student.id, evalItem.tutor.name);
-    setSelectedEvaluation(evalItem);
-    setIsSuccessAssigned(true);
+  const handleConfirmAssignment = async (evalItem: TutorMatchEvaluation) => {
+    if (!evalItem || !evalItem.tutor || isSubmitting) return;
+    setIsSubmitting(true);
+    setAssignError(null);
+    setIsSuccessAssigned(false);
+    try {
+      await onAssignTutor(student.id, evalItem.tutor.name);
+      setSelectedEvaluation(evalItem);
+      setIsSuccessAssigned(true);
+    } catch (err) {
+      setAssignError(
+        err instanceof Error ? err.message : 'Gagal memasangkan tutor ke database.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const scheduleText = student.selectedSchedule?.length
@@ -136,6 +151,20 @@ export const TutorDispatchModal: React.FC<TutorDispatchModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Feedback Error jika Simpan Penugasan Gagal */}
+          {assignError && (
+            <div
+              role="alert"
+              className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold flex items-start gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px] text-red-600 shrink-0">error</span>
+              <div>
+                <p className="font-bold">Gagal menyimpan penugasan ke database</p>
+                <p className="mt-0.5 font-normal">{assignError}</p>
+              </div>
+            </div>
+          )}
 
           {/* Feedback Banner jika Baru saja Ditugaskan */}
           {isSuccessAssigned && activeEval && (
@@ -285,8 +314,9 @@ export const TutorDispatchModal: React.FC<TutorDispatchModalProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => handleConfirmAssignment(evalItem)}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs ${
+                          disabled={isSubmitting}
+                          onClick={() => void handleConfirmAssignment(evalItem)}
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-50 ${
                             isSelected && isSuccessAssigned
                               ? 'bg-[#EAF2ED] text-[#284230] border border-[#3F5A46]/30'
                               : 'bg-[#284230] text-white hover:bg-[#3F5A46]'
@@ -296,7 +326,9 @@ export const TutorDispatchModal: React.FC<TutorDispatchModalProps> = ({
                             {isSelected && isSuccessAssigned ? 'check' : 'person_add'}
                           </span>
                           <span>
-                            {isSelected && isSuccessAssigned
+                            {isSubmitting
+                              ? 'Menyimpan...'
+                              : isSelected && isSuccessAssigned
                               ? 'Telah Dipasangkan'
                               : 'Pasangkan Tutor Ini'}
                           </span>
