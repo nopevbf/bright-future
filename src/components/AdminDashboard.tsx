@@ -22,6 +22,7 @@ import { TutorDispatchModal } from './admin/TutorDispatchModal';
 import { ModuleReviewSubTab } from './admin/ModuleReviewSubTab';
 import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminBillingTab } from './admin/AdminBillingTab';
+import { AdminPayrollTab } from './admin/AdminPayrollTab';
 import { AdminMaintenanceTab } from './admin/AdminMaintenanceTab';
 import {
   InvoiceSlipModal,
@@ -75,6 +76,7 @@ type TabType =
   | 'promo'
   | 'sertifikat'
   | 'akun'
+  | 'honor'
   | 'maintenance';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -543,6 +545,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Akademik &amp; LMS
               </div>
             )}
+            <button
+              onClick={() => setActiveTab('honor')}
+              className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center' : 'justify-between'} px-3 py-2.5 rounded-xl transition-all font-semibold text-xs sm:text-sm cursor-pointer ${activeTab === 'honor' ? 'bg-[#3F5A46] text-white shadow-sm font-bold' : 'text-[#424843] hover:bg-[#ebe8e2] hover:text-[#1c1c18]'}`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="material-symbols-outlined text-[20px] shrink-0">payments</span>
+                {!isSidebarCollapsed && <span>Honor Tutor</span>}
+              </div>
+            </button>
+
             <button
               onClick={() => setActiveTab('presensi')}
               className={`w-full flex items-center ${
@@ -1107,6 +1119,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
             </div>
           )}
+
+          {activeTab === 'honor' && <AdminPayrollTab />}
 
           {(activeTab === 'tagihan' || activeTab === 'midtrans' || activeTab === 'terlambat') && (
             <AdminBillingTab

@@ -40,7 +40,13 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
     vi.spyOn(supabaseModule, 'upsertTutorVisit').mockResolvedValue(undefined);
   });
 
-  it('TC-DYN-HONOR-001: calculates dynamic honor accumulation from real finished visits', async () => {
+  it('TC-DYN-HONOR-001: honor berasal dari entri honor di database (bukan tarif hard-coded), tiga angka terpisah', async () => {
+    vi.spyOn(supabaseModule, 'fetchHonorEntries').mockResolvedValue([
+      { id: 'h1', visitId: 'visit-test-2', studentId: null, tutorId: 't1', periodId: null, rateId: 'r1',
+        amount: 45000, reason: 'completed', status: 'approved', needsRate: false, note: null, createdAt: new Date().toISOString() },
+      { id: 'h2', visitId: 'v3', studentId: null, tutorId: 't1', periodId: null, rateId: 'r1',
+        amount: 30000, reason: 'manual', status: 'pending', needsRate: false, note: null, createdAt: new Date().toISOString() },
+    ] as never);
     render(
       <TutorDashboard
         onLogout={vi.fn()}
@@ -50,10 +56,18 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
     );
 
     await waitFor(() => {
-      const honorTitle = screen.getByText(/Honor Akumulasi/i);
-      expect(honorTitle).toBeInTheDocument();
-      expect(screen.getByTestId('dynamic-tutor-honor')).toHaveTextContent(/Rp\s*40\.000/);
+      expect(screen.getByTestId('dynamic-tutor-honor')).toHaveTextContent(/Rp\s*45\.000/);
+      expect(screen.getByTestId('honor-pending')).toHaveTextContent(/Rp\s*30\.000/);
+      expect(screen.getByTestId('honor-rejected')).toHaveTextContent(/Rp\s*0/);
       expect(screen.getByTestId('dynamic-tutor-session-count')).toHaveTextContent(/1 Sesi/);
+    });
+  });
+
+  it('TC-DYN-HONOR-002: tanpa entri honor, tidak ada angka perkiraan Rp40.000', async () => {
+    vi.spyOn(supabaseModule, 'fetchHonorEntries').mockResolvedValue([]);
+    render(<TutorDashboard onLogout={vi.fn()} onViewLanding={vi.fn()} tutorName="Kak Anindya, S.Pd." />);
+    await waitFor(() => {
+      expect(screen.getByTestId('dynamic-tutor-honor')).toHaveTextContent(/Rp\s*0/);
     });
   });
 
@@ -75,6 +89,7 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
         expect.objectContaining({
           id: 'visit-test-1',
           status: 'berlangsung',
+          checkinAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
         })
       );
     });

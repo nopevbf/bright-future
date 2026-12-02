@@ -183,7 +183,15 @@ export interface TutorVisitRecord {
   studentName: string;
   level: string;
   time: string;
-  status: 'selesai' | 'berlangsung' | 'berikutnya' | 'antre';
+  status:
+    | 'selesai'
+    | 'berlangsung'
+    | 'berikutnya'
+    | 'antre'
+    | 'dibatalkan'
+    | 'dibatalkan_tutor'
+    | 'dibatalkan_administratif'
+    | 'tidak_terkonfirmasi';
   address: string;
   subject: string;
   score?: number;
@@ -199,6 +207,18 @@ export interface TutorVisitRecord {
   tutorId?: string;
   tutorName?: string;
   hasPhoto?: boolean;
+  scheduledAt?: string;
+  checkinAt?: string;
+  checkoutAt?: string;
+  gpsAccuracyM?: number;
+  geofencePassed?: boolean;
+  zone?: string;
+  program?: string;
+  substituteTutorId?: string;
+  cancelledAt?: string;
+  cancelKind?: 'siswa' | 'tutor' | 'administratif' | 'no_show';
+  graceApplied?: boolean;
+  isLegacy?: boolean;
 }
 
 export type MaterialType = 'modul' | 'lembar_kerja' | 'modul_ajar';

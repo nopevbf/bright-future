@@ -42,10 +42,23 @@ export async function upsertTutorVisit(
   }
 }
 
+export interface AutoHonorOutcome {
+  created: boolean;
+  alreadyExists?: boolean;
+  skipReason?: string;
+  status?: 'approved' | 'pending';
+  amount?: number | null;
+  reason?: string;
+  needsRate?: boolean;
+  periodId?: string;
+  periodMonth?: string;
+}
+
 export interface CompleteVisitResult {
   visitId: string;
   alreadyProcessed: boolean;
   sessionIncremented: boolean;
+  honorEntry?: AutoHonorOutcome;
 }
 
 /**
@@ -70,4 +83,41 @@ export async function completeTutorVisit(
   }
 
   return data as CompleteVisitResult;
+}
+
+export interface CancelVisitResult {
+  visitId: string;
+  alreadyProcessed: boolean;
+  status: string;
+  honorPct?: number;
+  sessionConsumed?: boolean;
+  graceApplied: boolean;
+  honorEntry?: AutoHonorOutcome;
+}
+
+/**
+ * Pembatalan kunjungan secara idempoten di server, berikut evaluasi honor & kelonggaran.
+ */
+export async function cancelTutorVisit(
+  params: {
+    visitId: string;
+    cancelKind: 'siswa' | 'tutor' | 'administratif' | 'no_show';
+    idempotencyKey: string;
+    note?: string;
+  },
+  client?: SupabaseClient
+): Promise<CancelVisitResult> {
+  const supabase = client || getSupabaseClient();
+  const { data, error } = await supabase.rpc('cancel_tutor_visit', {
+    p_visit_id: params.visitId,
+    p_cancel_kind: params.cancelKind,
+    p_idempotency_key: params.idempotencyKey,
+    p_note: params.note ?? null,
+  });
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Gagal membatalkan kunjungan.');
+  }
+
+  return data as CancelVisitResult;
 }

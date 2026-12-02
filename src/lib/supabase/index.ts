@@ -9,3 +9,4 @@ export * from './visitsRepo';
 export * from './materialsRepo';
 export * from './settingsRepo';
 export * from './accountsRepo';
+export * from './payrollRepo';

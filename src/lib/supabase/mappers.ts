@@ -313,6 +313,18 @@ export function mapTutorVisitFromDb(row: Record<string, any>): TutorVisitRecord 
     tutorId: row.tutor_id ?? undefined,
     tutorName: row.tutor_name ?? undefined,
     hasPhoto: Boolean(row.has_photo),
+    scheduledAt: row.scheduled_at ?? undefined,
+    checkinAt: row.checkin_at ?? undefined,
+    checkoutAt: row.checkout_at ?? undefined,
+    gpsAccuracyM: row.gps_accuracy_m !== null && row.gps_accuracy_m !== undefined ? toNum(row.gps_accuracy_m) : undefined,
+    geofencePassed: row.geofence_passed ?? undefined,
+    zone: row.zone ?? undefined,
+    program: row.program ?? undefined,
+    substituteTutorId: row.substitute_tutor_id ?? undefined,
+    cancelledAt: row.cancelled_at ?? undefined,
+    cancelKind: (row.cancel_kind as TutorVisitRecord['cancelKind']) ?? undefined,
+    graceApplied: Boolean(row.grace_applied),
+    isLegacy: row.is_legacy ?? undefined,
   };
 }
 
@@ -340,6 +352,17 @@ export function mapTutorVisitToDb(visit: Partial<TutorVisitRecord> & { id: strin
   if (visit.tutorId !== undefined) out.tutor_id = visit.tutorId;
   if (visit.tutorName !== undefined) out.tutor_name = visit.tutorName;
   if (visit.hasPhoto !== undefined) out.has_photo = visit.hasPhoto;
+  if (visit.scheduledAt !== undefined) out.scheduled_at = visit.scheduledAt;
+  if (visit.checkinAt !== undefined) out.checkin_at = visit.checkinAt;
+  if (visit.checkoutAt !== undefined) out.checkout_at = visit.checkoutAt;
+  if (visit.gpsAccuracyM !== undefined) out.gps_accuracy_m = visit.gpsAccuracyM;
+  if (visit.geofencePassed !== undefined) out.geofence_passed = visit.geofencePassed;
+  if (visit.zone !== undefined) out.zone = visit.zone;
+  if (visit.program !== undefined) out.program = visit.program;
+  if (visit.substituteTutorId !== undefined) out.substitute_tutor_id = visit.substituteTutorId;
+  if (visit.cancelledAt !== undefined) out.cancelled_at = visit.cancelledAt;
+  if (visit.cancelKind !== undefined) out.cancel_kind = visit.cancelKind;
+  if (visit.isLegacy !== undefined) out.is_legacy = visit.isLegacy;
   return out;
 }
 

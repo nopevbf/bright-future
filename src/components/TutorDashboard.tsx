@@ -6,6 +6,15 @@ import { TutorStudentClasses } from './tutor/TutorStudentClasses';
 import { TutorWorksheetsModules } from './tutor/TutorWorksheetsModules';
 import { TutorEvaluationWhatsApp } from './tutor/TutorEvaluationWhatsApp';
 import { useTutorDashboardData } from './tutor/useTutorDashboardData';
+import { TutorHonorSummary } from './tutor/TutorHonorSummary';
+import { TutorHonorPanel } from './tutor/TutorHonorPanel';
+import { CancelVisitModal } from './common/CancelVisitModal';
+import { fetchHonorRates, fetchHonorSettings } from '../lib/supabase';
+import { DEFAULT_HONOR_SETTINGS, type HonorSettings } from '../utils/cancellationPolicy';
+import type { HonorRate } from '../utils/honorCalculator';
+import type { CancelKind } from '../utils/honorEntryBuilder';
+import { monthKeyWib } from '../utils/payrollAggregator';
+import { STATUS_LABELS } from '../utils/statusLabels';
 
 interface TutorDashboardProps {
   onLogout: () => void;
@@ -42,10 +51,26 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
     activeSessionId,
     setActiveSessionId,
     isSubmittingVisit,
+    resolvedTutorId,
     startSession,
     saveEvaluation,
     checkoutSession,
+    cancelSession,
   } = useTutorDashboardData(tutorName);
+
+  const [honorRefreshKey, setHonorRefreshKey] = useState<number>(0);
+  const [visitToCancel, setVisitToCancel] = useState<TutorVisitRecord | null>(null);
+  const [honorRates, setHonorRates] = useState<HonorRate[]>([]);
+  const [honorSettings, setHonorSettings] = useState<HonorSettings>(DEFAULT_HONOR_SETTINGS);
+
+  useEffect(() => {
+    let alive = true;
+    fetchHonorRates().then((r) => alive && setHonorRates(r)).catch(() => {});
+    fetchHonorSettings().then((s) => alive && setHonorSettings(s)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const [quizScore, setQuizScore] = useState<number>(88);
   const [focusRating, setFocusRating] = useState<number>(4.0);
@@ -128,6 +153,7 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
         elapsedMinutes: elapsedMinutes || 70,
       });
       setIsTimerRunning(false);
+      setHonorRefreshKey((k) => k + 1);
       setFeedbackMessage(
         `Presensi GPS untuk ${visit.studentName} berhasil di-checkout secara idempoten dan dicatat di Supabase!`
       );
@@ -138,6 +164,16 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
         'Gagal menyelesaikan checkout sesi karena koneksi terganggu. Silakan tekan Check-out Sesi lagi.'
       );
     }
+  };
+
+  const handleConfirmCancel = async (cancelKind: CancelKind, note: string) => {
+    if (!visitToCancel) return;
+    const res = await cancelSession(visitToCancel, cancelKind, note);
+    setHonorRefreshKey((k) => k + 1);
+    const label = STATUS_LABELS[res.status as keyof typeof STATUS_LABELS]?.text || res.status;
+    setFeedbackMessage(`Kunjungan ${visitToCancel.studentName} diperbarui: ${label}.`);
+    setVisitToCancel(null);
+    setTimeout(() => setFeedbackMessage(null), 4000);
   };
 
   const handleStartSession = async (targetVisit?: TutorVisitRecord) => {
@@ -187,9 +223,6 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
 
   const currentMonthName = new Date().toLocaleDateString('id-ID', { month: 'short' });
   const completedVisitsCount = visits.filter((v) => v.status === 'selesai').length;
-  const ratePerVisit = 40000;
-  const dynamicAccumulatedHonor = completedVisitsCount * ratePerVisit;
-  const formattedHonor = `Rp ${new Intl.NumberFormat('id-ID').format(dynamicAccumulatedHonor)}`;
   const tutorInitials =
     tutorName
       .replace('Kak ', '')
@@ -515,24 +548,11 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
                     </span>
                   </div>
 
-                  <div className="rounded-2xl bg-white p-5 shadow-[0_1px_12px_rgba(42,40,35,0.06)] flex flex-col justify-between gap-4 border border-[rgba(42,40,35,0.08)]">
-                    <div className="flex items-start justify-between">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[11px] text-[#6B675F] uppercase tracking-wider font-semibold">
-                          Honor Akumulasi ({currentMonthName})
-                        </span>
-                        <span data-testid="dynamic-tutor-honor" className="text-2xl font-extrabold text-[#284230]">
-                          {formattedHonor}
-                        </span>
-                      </div>
-                      <div className="w-10 h-10 rounded-xl bg-[#f6f3ed] flex items-center justify-center text-[#3F5A46]">
-                        <span className="material-symbols-outlined text-[22px]">payments</span>
-                      </div>
-                    </div>
-                    <span data-testid="dynamic-tutor-session-count" className="text-xs text-[#6B675F]">
-                      {completedVisitsCount} Sesi ({`Rp ${new Intl.NumberFormat('id-ID').format(ratePerVisit)}`}/visit)
-                    </span>
-                  </div>
+                  <TutorHonorSummary
+                    monthLabel={currentMonthName}
+                    completedCount={completedVisitsCount}
+                    refreshKey={honorRefreshKey}
+                  />
 
                   <div className="rounded-2xl bg-white p-5 shadow-[0_1px_12px_rgba(42,40,35,0.06)] flex flex-col justify-between gap-4 border border-[rgba(42,40,35,0.08)]">
                     <div className="flex items-start justify-between">
@@ -574,6 +594,15 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
                           const isActive = activeVisit && item.id === activeVisit.id;
                           const isSelesai = item.status === 'selesai';
                           const isLive = item.status === 'berlangsung';
+                          const isCancelled =
+                            item.status === 'dibatalkan' ||
+                            item.status === 'dibatalkan_tutor' ||
+                            item.status === 'dibatalkan_administratif';
+                          const isTerminal = isSelesai || isCancelled;
+                          const badgeLabel =
+                            item.status in STATUS_LABELS
+                              ? STATUS_LABELS[item.status as keyof typeof STATUS_LABELS].text
+                              : item.status;
                           return (
                             <div
                               key={item.id}
@@ -584,18 +613,23 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
                                   : 'bg-white border-[rgba(42,40,35,0.08)]'
                               }`}
                             >
-                              <div className="flex items-center justify-between">
-                                <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center flex-wrap gap-1.5">
                                   <span className="text-sm font-bold text-[#1c1c18]">{item.studentName}</span>
-                                  <span className="ml-2 px-2 py-0.5 rounded-full bg-[#f0eee8] text-[#6B675F] text-[10px] font-bold">
+                                  <span className="px-2 py-0.5 rounded-full bg-[#f0eee8] text-[#6B675F] text-[10px] font-bold">
                                     {item.level}
                                   </span>
+                                  {(isSelesai || isCancelled) && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#eef6ef] text-[#284230] text-[10px] font-bold">
+                                      {badgeLabel}
+                                    </span>
+                                  )}
                                 </div>
                                 <span className="text-xs text-[#6B675F] font-semibold">{item.time}</span>
                               </div>
                               <p className="text-xs text-[#6B675F]">{item.address} • {item.subject}</p>
                               <div className="flex items-center justify-end gap-2">
-                                {!isSelesai && !isLive && (
+                                {!isTerminal && !isLive && (
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -620,6 +654,18 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
                                   >
                                     <span className="material-symbols-outlined text-[16px]">check_circle</span>
                                     <span>{isSubmittingVisit ? 'Menyimpan...' : 'Check-out Sesi'}</span>
+                                  </button>
+                                )}
+                                {!isTerminal && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setVisitToCancel(item);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[rgba(42,40,35,0.15)] bg-white text-[#C1683F] hover:bg-[#FAF7F1] text-xs font-bold cursor-pointer"
+                                  >
+                                    <span>Batalkan</span>
                                   </button>
                                 )}
                               </div>
@@ -665,6 +711,14 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
                       )}
                     </div>
 
+                    <TutorHonorPanel
+                      tutorName={tutorName}
+                      tutorId={resolvedTutorId}
+                      visits={visits}
+                      refreshKey={honorRefreshKey}
+                      onHonorChanged={() => setHonorRefreshKey((k) => k + 1)}
+                    />
+
                     <div id="card-draf-wa" className="bg-white rounded-3xl p-6 shadow-[0_1px_12px_rgba(42,40,35,0.06)] flex flex-col gap-3 border border-[rgba(42,40,35,0.08)]">
                       <h3 className="text-base font-bold text-[#284230]">Draf WhatsApp Wali Murid</h3>
                       {activeVisit ? (
@@ -701,6 +755,27 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
           </div>
         </main>
       </div>
+      {visitToCancel && (
+        <CancelVisitModal
+          visit={visitToCancel}
+          role="tutor"
+          rates={honorRates}
+          settings={honorSettings}
+          graceUsed={
+            visitToCancel.studentId
+              ? visits.filter(
+                  (v) =>
+                    v.studentId === visitToCancel.studentId &&
+                    v.graceApplied &&
+                    v.cancelledAt &&
+                    monthKeyWib(new Date(v.cancelledAt)) === monthKeyWib(new Date())
+                ).length
+              : 0
+          }
+          onConfirm={handleConfirmCancel}
+          onClose={() => setVisitToCancel(null)}
+        />
+      )}
     </div>
   );
 };

@@ -5,7 +5,10 @@ import {
   subscribeTutorVisits,
   upsertTutorVisit,
   completeTutorVisit,
+  cancelTutorVisit,
+  type CancelVisitResult,
 } from '../../lib/supabase';
+import type { CancelKind } from '../../utils/honorEntryBuilder';
 import type {
   ManagedStudent,
   TutorAssignmentRecord,
@@ -133,14 +136,16 @@ export function useTutorDashboardData(tutorName: string) {
   useVisibilityRevalidation(loadRelational, true);
 
   const startSession = useCallback(async (visitToStart: TutorVisitRecord) => {
+    const checkinAt = visitToStart.checkinAt || new Date().toISOString();
     await upsertTutorVisit({
       id: visitToStart.id,
       status: 'berlangsung',
       elapsedMinutes: 0,
+      checkinAt,
     });
     setVisits((prev) =>
       prev.map((v) =>
-        v.id === visitToStart.id ? { ...v, status: 'berlangsung', elapsedMinutes: 0 } : v
+        v.id === visitToStart.id ? { ...v, status: 'berlangsung', elapsedMinutes: 0, checkinAt } : v
       )
     );
     setActiveSessionId(visitToStart.id);
@@ -179,6 +184,19 @@ export function useTutorDashboardData(tutorName: string) {
       setIsSubmittingVisit(true);
       try {
         const idempotencyKey = `visit_complete_${activeVisit.id}_${activeVisit.studentId || 'direct'}`;
+        const studentMatch =
+          assignedStudents.find(
+            (s) =>
+              (activeVisit.studentId && (s.studentId === activeVisit.studentId || s.id === activeVisit.studentId)) ||
+              s.studentName.toLowerCase() === activeVisit.studentName.toLowerCase()
+          ) ||
+          managedStudents.find(
+            (m) =>
+              (activeVisit.studentId && m.id === activeVisit.studentId) ||
+              m.studentName.toLowerCase() === activeVisit.studentName.toLowerCase()
+          );
+        const resolvedZone = activeVisit.zone || studentMatch?.district;
+
         const result = await completeTutorVisit(activeVisit.id, idempotencyKey, {
           studentId: activeVisit.studentId,
           studentName: activeVisit.studentName,
@@ -189,6 +207,9 @@ export function useTutorDashboardData(tutorName: string) {
           tutorName: activeVisit.tutorName || tutorName,
           parentWa: activeVisit.parentWa,
           parentName: activeVisit.parentName,
+          zone: resolvedZone,
+          program: activeVisit.program || 'reguler',
+          geofencePassed: activeVisit.geofencePassed ?? true,
           score: evaluation.score,
           focusRating: evaluation.focusRating,
           independenceRating: evaluation.independenceRating,
@@ -216,8 +237,43 @@ export function useTutorDashboardData(tutorName: string) {
         setIsSubmittingVisit(false);
       }
     },
-    [isSubmittingVisit, tutorName]
+    [isSubmittingVisit, tutorName, assignedStudents, managedStudents]
   );
+
+  const cancelSession = useCallback(
+    async (
+      visit: TutorVisitRecord,
+      cancelKind: CancelKind,
+      note?: string
+    ): Promise<CancelVisitResult> => {
+      const idempotencyKey = `visit_cancel_${visit.id}_${cancelKind}`;
+      const result = await cancelTutorVisit({
+        visitId: visit.id,
+        cancelKind,
+        idempotencyKey,
+        note,
+      });
+      const cancelledAt = new Date().toISOString();
+      setVisits((prev) =>
+        prev.map((v) =>
+          v.id === visit.id
+            ? {
+                ...v,
+                status: result.status as TutorVisitRecord['status'],
+                cancelledAt,
+                cancelKind,
+                graceApplied: result.graceApplied,
+              }
+            : v
+        )
+      );
+      return result;
+    },
+    []
+  );
+
+  const resolvedTutorId =
+    assignments.find((a) => a.tutorId)?.tutorId || visits.find((v) => v.tutorId)?.tutorId || '';
 
   return {
     assignedStudents,
@@ -227,9 +283,11 @@ export function useTutorDashboardData(tutorName: string) {
     setActiveSessionId,
     isInitialLoading,
     isSubmittingVisit,
+    resolvedTutorId,
     startSession,
     saveEvaluation,
     checkoutSession,
+    cancelSession,
     reload: loadRelational,
   };
 }

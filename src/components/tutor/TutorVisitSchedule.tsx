@@ -40,9 +40,9 @@ export const TutorVisitSchedule: React.FC<TutorVisitScheduleProps> = ({
   const [selectedStudentForReschedule, setSelectedStudentForReschedule] = useState<string>(
     assignedStudents[0]?.studentId || assignedStudents[0]?.id || ''
   );
-  const [rescheduleDate, setRescheduleDate] = useState<string>('2026-09-22');
-  const [rescheduleTime, setRescheduleTime] = useState<string>('15:30');
-  const [rescheduleReason, setRescheduleReason] = useState<string>('Hujan deras di Magelang Utara');
+  const [rescheduleDate, setRescheduleDate] = useState<string>('');
+  const [rescheduleTime, setRescheduleTime] = useState<string>('');
+  const [rescheduleReason, setRescheduleReason] = useState<string>('');
 
   const days: DayItem[] = [
     { id: 'senin', name: 'Senin', shortName: 'Sen', dateNum: 15, dateStr: '15 Sep 2026', sessionCount: 3 },
@@ -74,7 +74,7 @@ export const TutorVisitSchedule: React.FC<TutorVisitScheduleProps> = ({
   // Metrics
   const totalSesi = visits.length;
   const selesaiCount = visits.filter((v) => v.status === 'selesai').length;
-  const honorAkumulasi = selesaiCount * 40000;
+
   const totalJarakKm = (totalSesi * 3.7).toFixed(1);
 
   const handlePrintOrExport = () => {
@@ -84,6 +84,10 @@ export const TutorVisitSchedule: React.FC<TutorVisitScheduleProps> = ({
 
   const handleRescheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!rescheduleDate || !rescheduleTime || !rescheduleReason.trim()) {
+      showToast('Lengkapi tanggal, jam, dan alasan reschedule terlebih dahulu.');
+      return;
+    }
     const st =
       assignedStudents.find((s) => (s.studentId || s.id) === selectedStudentForReschedule) ||
       assignedStudents[0];
@@ -299,10 +303,10 @@ export const TutorVisitSchedule: React.FC<TutorVisitScheduleProps> = ({
           </div>
           <div className="mt-3">
             <span className="text-2xl font-extrabold text-[#2A2823]">
-              Rp {honorAkumulasi.toLocaleString('id-ID')}
+              {selesaiCount} kunjungan
             </span>
             <p className="text-[11px] text-[#6B675F] font-semibold mt-1">
-              {selesaiCount} sesi tercatat (Rp 40k/sesi)
+              Nominal honor dihitung sistem sesuai tarif; lihat kartu Honor di dashboard.
             </p>
           </div>
         </div>
