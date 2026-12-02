@@ -10,6 +10,9 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
     vi.spyOn(supabaseModule, 'fetchManagedStudents').mockResolvedValue([]);
     vi.spyOn(supabaseModule, 'fetchTutorAssignments').mockResolvedValue([]);
     vi.spyOn(supabaseModule, 'fetchLearningMaterials').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchHonorEntries').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchPayrollPeriods').mockResolvedValue([]);
+    vi.spyOn(supabaseModule, 'fetchHonorRates').mockResolvedValue([]);
     vi.spyOn(supabaseModule, 'subscribeTutorVisits').mockImplementation((callback) => {
       callback([
         {
@@ -88,10 +91,34 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
       expect(supabaseModule.upsertTutorVisit).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 'visit-test-1',
+          studentName: 'Rayhan Kusuma',
           status: 'berlangsung',
           checkinAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
         })
       );
     });
+  });
+
+  it('TC-ROUTE-START-002: saat belum ada siswa ditautkan, klik Mulai Sesi menampilkan pesan jelas dan tidak memanggil upsertTutorVisit', async () => {
+    vi.spyOn(supabaseModule, 'subscribeTutorVisits').mockImplementation((callback) => {
+      callback([]);
+      return () => {};
+    });
+
+    render(
+      <TutorDashboard
+        onLogout={vi.fn()}
+        onViewLanding={vi.fn()}
+        tutorName="Kak Anindya, S.Pd."
+      />
+    );
+
+    const startBtn = await screen.findByRole('button', { name: /Mulai Sesi/i });
+    fireEvent.click(startBtn);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Belum ada siswa yang ditautkan ke akun tutor Anda/i
+    );
+    expect(supabaseModule.upsertTutorVisit).not.toHaveBeenCalled();
   });
 });

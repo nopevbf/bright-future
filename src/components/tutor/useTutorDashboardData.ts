@@ -135,21 +135,54 @@ export function useTutorDashboardData(tutorName: string) {
 
   useVisibilityRevalidation(loadRelational, true);
 
-  const startSession = useCallback(async (visitToStart: TutorVisitRecord) => {
-    const checkinAt = visitToStart.checkinAt || new Date().toISOString();
-    await upsertTutorVisit({
-      id: visitToStart.id,
-      status: 'berlangsung',
-      elapsedMinutes: 0,
-      checkinAt,
-    });
-    setVisits((prev) =>
-      prev.map((v) =>
-        v.id === visitToStart.id ? { ...v, status: 'berlangsung', elapsedMinutes: 0, checkinAt } : v
-      )
-    );
-    setActiveSessionId(visitToStart.id);
-  }, []);
+  const resolvedTutorId =
+    assignments.find((a) => a.tutorId)?.tutorId ||
+    managedStudents.find((s) => s.tutorId)?.tutorId ||
+    visits.find((v) => v.tutorId)?.tutorId ||
+    '';
+
+  const startSession = useCallback(
+    async (visitToStart: TutorVisitRecord) => {
+      const checkinAt = visitToStart.checkinAt || new Date().toISOString();
+      const effectiveTutorId = visitToStart.tutorId || resolvedTutorId || undefined;
+      const effectiveTutorName = visitToStart.tutorName || tutorName;
+
+      await upsertTutorVisit({
+        id: visitToStart.id,
+        studentId: visitToStart.studentId,
+        studentName: visitToStart.studentName,
+        level: visitToStart.level || 'SD',
+        time: visitToStart.time || '',
+        address: visitToStart.address || '',
+        subject: visitToStart.subject || '',
+        parentName: visitToStart.parentName,
+        parentWa: visitToStart.parentWa,
+        tutorId: effectiveTutorId,
+        tutorName: effectiveTutorName,
+        zone: visitToStart.zone,
+        program: visitToStart.program || 'reguler',
+        status: 'berlangsung',
+        elapsedMinutes: 0,
+        checkinAt,
+      });
+      setVisits((prev) =>
+        prev.map((v) =>
+          v.id === visitToStart.id
+            ? {
+                ...v,
+                status: 'berlangsung',
+                elapsedMinutes: 0,
+                checkinAt,
+                tutorId: effectiveTutorId,
+                tutorName: effectiveTutorName,
+              }
+            : v
+        )
+      );
+      setActiveSessionId(visitToStart.id);
+    },
+    [resolvedTutorId, tutorName]
+  );
 
   const saveEvaluation = useCallback(
     async (payload: {
@@ -271,9 +304,6 @@ export function useTutorDashboardData(tutorName: string) {
     },
     []
   );
-
-  const resolvedTutorId =
-    assignments.find((a) => a.tutorId)?.tutorId || visits.find((v) => v.tutorId)?.tutorId || '';
 
   return {
     assignedStudents,

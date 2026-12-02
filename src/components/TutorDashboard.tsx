@@ -177,8 +177,22 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
   };
 
   const handleStartSession = async (targetVisit?: TutorVisitRecord) => {
-    const visitToStart = targetVisit || visits.find((v) => v.status !== 'selesai') || visits[0];
-    if (!visitToStart) return;
+    const visitToStart =
+      targetVisit ||
+      visits.find(
+        (v) =>
+          !['selesai', 'dibatalkan', 'dibatalkan_tutor', 'dibatalkan_administratif'].includes(
+            v.status
+          )
+      );
+    if (!visitToStart) {
+      setSubmissionError(
+        visits.length === 0
+          ? 'Belum ada siswa yang ditautkan ke akun tutor Anda. Minta Admin menugaskan siswa terlebih dahulu agar jadwal kunjungan muncul.'
+          : 'Semua jadwal kunjungan hari ini sudah selesai atau dibatalkan.'
+      );
+      return;
+    }
     setSubmissionError(null);
     try {
       await startSession(visitToStart);
@@ -190,7 +204,8 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
       setTimeout(() => setFeedbackMessage(null), 3500);
     } catch (err) {
       console.error('Error starting session:', err);
-      setSubmissionError('Gagal memulai sesi di server. Silakan coba lagi.');
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setSubmissionError(`Gagal memulai sesi di server${detail}. Silakan coba lagi.`);
     }
   };
 
@@ -246,15 +261,28 @@ export const TutorDashboard: React.FC<TutorDashboardProps> = ({
       )}
 
       {submissionError && (
-        <div className="fixed top-20 right-5 z-60 bg-rose-700 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 border border-white/20 text-xs font-semibold max-w-md">
+        <div
+          role="alert"
+          className="fixed top-20 right-5 z-60 bg-rose-700 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 border border-white/20 text-xs font-semibold max-w-md"
+        >
           <span className="material-symbols-outlined text-[20px]">error</span>
           <span className="flex-1">{submissionError}</span>
+          {activeVisit && (
+            <button
+              type="button"
+              onClick={() => void handleSaveEvaluation()}
+              className="px-2.5 py-1 rounded-lg bg-white text-rose-800 font-bold text-[11px] cursor-pointer"
+            >
+              Coba Kirim Ulang
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void handleSaveEvaluation()}
-            className="px-2.5 py-1 rounded-lg bg-white text-rose-800 font-bold text-[11px] cursor-pointer"
+            onClick={() => setSubmissionError(null)}
+            aria-label="Tutup pesan error"
+            className="text-white/70 hover:text-white cursor-pointer"
           >
-            Coba Kirim Ulang
+            <span className="material-symbols-outlined text-[16px]">close</span>
           </button>
         </div>
       )}

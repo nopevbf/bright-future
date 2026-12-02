@@ -22,6 +22,7 @@ export interface AssignedStudentSummary {
   scheduleDays?: string[];
   subjects?: string[];
   subject?: string;
+  tutorId?: string;
   tutorName?: string;
   status?: string;
 }
@@ -70,6 +71,8 @@ export function resolveStudentsForTutor(
         whatsapp: s.whatsapp,
         parentPhone: s.whatsapp,
         subjects: s.subjects,
+        tutorId: s.tutorId,
+        tutorName: s.tutorName,
         status: s.status,
       });
     }
@@ -93,6 +96,8 @@ export function resolveStudentsForTutor(
         schedule: a.schedule || existing?.schedule,
         scheduleDays: a.schedule || existing?.schedule,
         subjects: a.subjects || existing?.subjects,
+        tutorId: a.tutorId || existing?.tutorId,
+        tutorName: a.tutorName || existing?.tutorName,
         status: a.status || existing?.status,
       });
     }
@@ -210,6 +215,7 @@ export function buildTutorVisitsFromAssignedStudents(
 
     return {
       id: existing?.id || `visit-${stu.studentId || idx + 1}`,
+      studentId: existing?.studentId || stu.studentId,
       studentName: stu.studentName,
       level: existing?.level || stu.grade || stu.level || 'SD',
       time: existing?.time || scheduleTime,
@@ -228,6 +234,13 @@ export function buildTutorVisitsFromAssignedStudents(
       durationMinutes: existing?.durationMinutes || 70,
       elapsedMinutes: existing?.elapsedMinutes,
       updatedAt: existing?.updatedAt,
+      tutorId: existing?.tutorId || stu.tutorId,
+      tutorName: existing?.tutorName || stu.tutorName,
+      zone: existing?.zone || stu.district,
+      program: existing?.program || 'reguler',
+      checkinAt: existing?.checkinAt,
+      scheduledAt: existing?.scheduledAt,
+      graceApplied: existing?.graceApplied,
     };
   });
 }
