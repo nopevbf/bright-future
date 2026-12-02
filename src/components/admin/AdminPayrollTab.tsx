@@ -588,6 +588,7 @@ export function AdminPayrollTab() {
               cancelKind,
               idempotencyKey: `visit_cancel_${visitToCancel.id}_${cancelKind}`,
               note,
+              payload: visitToCancel,
             });
             setVisitToCancel(null);
             await load();

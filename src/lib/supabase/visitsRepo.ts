@@ -132,6 +132,7 @@ export async function cancelTutorVisit(
     cancelKind: 'siswa' | 'tutor' | 'administratif' | 'no_show';
     idempotencyKey: string;
     note?: string;
+    payload?: Partial<TutorVisitRecord>;
   },
   client?: SupabaseClient
 ): Promise<CancelVisitResult> {
@@ -141,6 +142,7 @@ export async function cancelTutorVisit(
     p_cancel_kind: params.cancelKind,
     p_idempotency_key: params.idempotencyKey,
     p_note: params.note ?? null,
+    p_payload: params.payload ?? null,
   });
 
   if (error || !data) {

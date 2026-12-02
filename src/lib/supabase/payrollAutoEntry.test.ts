@@ -97,9 +97,27 @@ describe('payrollAutoEntry repo integration', () => {
       p_cancel_kind: 'siswa',
       p_idempotency_key: 'cancel-2',
       p_note: 'Sakit mendadak',
+      p_payload: null,
     });
     expect(res.graceApplied).toBe(true);
     expect(res.honorEntry?.amount).toBe(20000);
+
+    await cancelTutorVisit(
+      {
+        visitId: 'v-2b',
+        cancelKind: 'tutor',
+        idempotencyKey: 'cancel-2b',
+        payload: { studentId: 's-1', studentName: 'Rayhan', tutorId: 't-1' },
+      },
+      client
+    );
+    expect(client.rpc).toHaveBeenLastCalledWith('cancel_tutor_visit', {
+      p_visit_id: 'v-2b',
+      p_cancel_kind: 'tutor',
+      p_idempotency_key: 'cancel-2b',
+      p_note: null,
+      p_payload: { studentId: 's-1', studentName: 'Rayhan', tutorId: 't-1' },
+    });
   });
 
   it('cancelTutorVisit melempar error saat RPC mengembalikan error', async () => {

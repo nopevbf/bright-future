@@ -293,6 +293,21 @@ export function useTutorDashboardData(tutorName: string) {
         cancelKind,
         idempotencyKey,
         note,
+        payload: {
+          studentId: visit.studentId,
+          studentName: visit.studentName,
+          level: visit.level,
+          time: visit.time,
+          address: visit.address,
+          subject: visit.subject,
+          parentName: visit.parentName,
+          parentWa: visit.parentWa,
+          tutorId: visit.tutorId || resolvedTutorId || undefined,
+          tutorName: visit.tutorName || tutorName,
+          zone: visit.zone,
+          program: visit.program || 'reguler',
+          scheduledAt: visit.scheduledAt,
+        },
       });
       const cancelledAt = new Date().toISOString();
       setVisits((prev) =>
@@ -310,7 +325,7 @@ export function useTutorDashboardData(tutorName: string) {
       );
       return result;
     },
-    []
+    [resolvedTutorId, tutorName]
   );
 
   return {
