@@ -42,6 +42,34 @@ export async function upsertTutorVisit(
   }
 }
 
+export interface StartVisitResult {
+  visitId: string;
+  status: 'berlangsung';
+  checkinAt: string;
+  tutorId?: string | null;
+}
+
+/**
+ * Memulai sesi kunjungan secara aman melalui RPC SECURITY DEFINER (server-side checkin_at & anti-RLS conflict).
+ */
+export async function startTutorVisit(
+  visitId: string,
+  payload: Partial<TutorVisitRecord>,
+  client?: SupabaseClient
+): Promise<StartVisitResult> {
+  const supabase = client || getSupabaseClient();
+  const { data, error } = await supabase.rpc('start_tutor_visit', {
+    p_visit_id: visitId,
+    p_payload: payload,
+  });
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Gagal memulai sesi kunjungan tutor.');
+  }
+
+  return data as StartVisitResult;
+}
+
 export interface AutoHonorOutcome {
   created: boolean;
   alreadyExists?: boolean;

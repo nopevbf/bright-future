@@ -4,6 +4,7 @@ import {
   fetchTutorAssignments,
   subscribeTutorVisits,
   upsertTutorVisit,
+  startTutorVisit,
   completeTutorVisit,
   cancelTutorVisit,
   type CancelVisitResult,
@@ -143,12 +144,10 @@ export function useTutorDashboardData(tutorName: string) {
 
   const startSession = useCallback(
     async (visitToStart: TutorVisitRecord) => {
-      const checkinAt = visitToStart.checkinAt || new Date().toISOString();
       const effectiveTutorId = visitToStart.tutorId || resolvedTutorId || undefined;
       const effectiveTutorName = visitToStart.tutorName || tutorName;
 
-      await upsertTutorVisit({
-        id: visitToStart.id,
+      const res = await startTutorVisit(visitToStart.id, {
         studentId: visitToStart.studentId,
         studentName: visitToStart.studentName,
         level: visitToStart.level || 'SD',
@@ -161,19 +160,17 @@ export function useTutorDashboardData(tutorName: string) {
         tutorName: effectiveTutorName,
         zone: visitToStart.zone,
         program: visitToStart.program || 'reguler',
-        status: 'berlangsung',
-        elapsedMinutes: 0,
-        checkinAt,
       });
+
       setVisits((prev) =>
         prev.map((v) =>
           v.id === visitToStart.id
             ? {
                 ...v,
                 status: 'berlangsung',
-                elapsedMinutes: 0,
-                checkinAt,
-                tutorId: effectiveTutorId,
+                elapsedMinutes: v.elapsedMinutes ?? 0,
+                checkinAt: res.checkinAt,
+                tutorId: res.tutorId || effectiveTutorId,
                 tutorName: effectiveTutorName,
               }
             : v
@@ -194,12 +191,23 @@ export function useTutorDashboardData(tutorName: string) {
       elapsedMinutes?: number;
       isSentToParent?: boolean;
     }) => {
-      await upsertTutorVisit(payload);
+      const existing = visits.find((v) => v.id === payload.id);
+      await upsertTutorVisit({
+        ...payload,
+        studentId: existing?.studentId,
+        studentName: existing?.studentName || 'Siswa',
+        level: existing?.level || 'SD',
+        time: existing?.time || '',
+        address: existing?.address || '',
+        subject: existing?.subject || '',
+        tutorId: existing?.tutorId || resolvedTutorId || undefined,
+        tutorName: existing?.tutorName || tutorName,
+      });
       setVisits((prev) =>
         prev.map((v) => (v.id === payload.id ? { ...v, ...payload } : v))
       );
     },
-    []
+    [visits, resolvedTutorId, tutorName]
   );
 
   const checkoutSession = useCallback(

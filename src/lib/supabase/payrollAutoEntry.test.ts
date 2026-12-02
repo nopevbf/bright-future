@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { completeTutorVisit, cancelTutorVisit } from './visitsRepo';
+import { completeTutorVisit, cancelTutorVisit, startTutorVisit } from './visitsRepo';
 import { saveTutorAssignmentAtomic } from './tutorsRepo';
 import {
   fetchHonorSettings,
@@ -274,5 +274,35 @@ describe('payrollAutoEntry repo integration', () => {
         errClient
       )
     ).rejects.toThrow(/tutor_assignments_tutor_id_fkey/i);
+  });
+
+  it('startTutorVisit memanggil RPC start_tutor_visit dan meneruskan error', async () => {
+    const okClient = mockClient(async () => ({
+      data: {
+        visitId: 'v-start-1',
+        status: 'berlangsung',
+        checkinAt: '2026-12-02T15:00:00Z',
+        tutorId: 'tutor-1',
+      },
+      error: null,
+    }));
+
+    const res = await startTutorVisit(
+      'v-start-1',
+      { studentName: 'Rayhan', tutorId: 'tutor-1' },
+      okClient
+    );
+    expect(okClient.rpc).toHaveBeenCalledWith('start_tutor_visit', {
+      p_visit_id: 'v-start-1',
+      p_payload: { studentName: 'Rayhan', tutorId: 'tutor-1' },
+    });
+    expect(res.status).toBe('berlangsung');
+    expect(res.checkinAt).toBe('2026-12-02T15:00:00Z');
+
+    const errClient = mockClient(async () => ({
+      data: null,
+      error: { message: 'Akses ditolak: sesi kunjungan ini bukan milik tutor yang login.' },
+    }));
+    await expect(startTutorVisit('v-start-2', {}, errClient)).rejects.toThrow(/Akses ditolak/i);
   });
 });

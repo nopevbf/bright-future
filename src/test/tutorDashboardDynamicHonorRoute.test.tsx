@@ -41,6 +41,12 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
       return () => {};
     });
     vi.spyOn(supabaseModule, 'upsertTutorVisit').mockResolvedValue(undefined);
+    vi.spyOn(supabaseModule, 'startTutorVisit').mockResolvedValue({
+      visitId: 'visit-test-1',
+      status: 'berlangsung',
+      checkinAt: '2026-12-02T15:00:00.000Z',
+      tutorId: 't-1',
+    });
   });
 
   it('TC-DYN-HONOR-001: honor berasal dari entri honor di database (bukan tarif hard-coded), tiga angka terpisah', async () => {
@@ -74,7 +80,7 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
     });
   });
 
-  it('TC-ROUTE-START-001: clicking Mulai Sesi triggers upsertTutorVisit with status berlangsung', async () => {
+  it('TC-ROUTE-START-001: clicking Mulai Sesi triggers startTutorVisit with visitId and studentName', async () => {
     render(
       <TutorDashboard
         onLogout={vi.fn()}
@@ -88,18 +94,16 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
     fireEvent.click(startButtons[0]);
 
     await waitFor(() => {
-      expect(supabaseModule.upsertTutorVisit).toHaveBeenCalledWith(
+      expect(supabaseModule.startTutorVisit).toHaveBeenCalledWith(
+        'visit-test-1',
         expect.objectContaining({
-          id: 'visit-test-1',
           studentName: 'Rayhan Kusuma',
-          status: 'berlangsung',
-          checkinAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
         })
       );
     });
   });
 
-  it('TC-ROUTE-START-002: saat belum ada siswa ditautkan, klik Mulai Sesi menampilkan pesan jelas dan tidak memanggil upsertTutorVisit', async () => {
+  it('TC-ROUTE-START-002: saat belum ada siswa ditautkan, klik Mulai Sesi menampilkan pesan jelas dan tidak memanggil startTutorVisit', async () => {
     vi.spyOn(supabaseModule, 'subscribeTutorVisits').mockImplementation((callback) => {
       callback([]);
       return () => {};
@@ -119,6 +123,6 @@ describe('TutorDashboard Dynamic Honor & Start Session Route (SQA-ISTQB & Supaba
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /Belum ada siswa yang ditautkan ke akun tutor Anda/i
     );
-    expect(supabaseModule.upsertTutorVisit).not.toHaveBeenCalled();
+    expect(supabaseModule.startTutorVisit).not.toHaveBeenCalled();
   });
 });
